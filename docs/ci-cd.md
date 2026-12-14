@@ -114,7 +114,7 @@ GitHub secrets. It runs weekly and on demand and:
 3. sends the fixture events through HEC with `examples/live-validation/run_splunk.py` and checks
    every compiled Splunk query against its positive and negative cases;
 4. runs `detops health --live --target splunk` on the same real data;
-5. creates a short-lived Splunk API token and exercises the deployment adapter: dry-run, create,
+5. exercises the deployment adapter with the generated local admin credentials: dry-run, create,
    then an idempotent second run that must update and create nothing;
 6. uploads the query-validation, health and deployment logs as artifacts, and removes the
    disposable container even on failure.

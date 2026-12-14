@@ -108,6 +108,26 @@ def test_splunk_creates_then_updates(repo) -> None:
     assert update_session.calls[1][2]["data"]["search"] == ENTRY["query"]
 
 
+def test_splunk_basic_auth_when_token_absent(repo) -> None:
+    config = repo.load()
+    _manifest(config, "splunk")
+    session = FakeSession(get_status=404)
+    report = deploy_splunk(
+        config,
+        "splunk",
+        dry_run=False,
+        env={
+            "SPLUNK_URL": "https://splunk.example:8089",
+            "SPLUNK_USERNAME": "admin",
+            "SPLUNK_PASSWORD": "secret",
+        },
+        session=session,
+    )
+    assert report.created == 1
+    assert session.calls[0][2]["auth"] == ("admin", "secret")
+    assert "Authorization" not in session.calls[0][2]["headers"]
+
+
 def test_splunk_requires_credentials(repo) -> None:
     config = repo.load()
     _manifest(config, "splunk")

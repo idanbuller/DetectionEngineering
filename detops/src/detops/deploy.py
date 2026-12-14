@@ -151,14 +151,23 @@ def deploy_splunk(
         return report
 
     base_url = _require_env(environment, "SPLUNK_URL").rstrip("/")
-    token = _require_env(environment, "SPLUNK_TOKEN")
     owner = environment.get("SPLUNK_OWNER", "nobody").strip() or "nobody"
     app = environment.get("SPLUNK_APP", "search").strip() or "search"
     verify = _verify_from_env(environment, "SPLUNK_INSECURE")
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-    }
+    token = environment.get("SPLUNK_TOKEN", "").strip()
+    auth: tuple[str, str] | None = None
+    if token:
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    else:
+        username = environment.get("SPLUNK_USERNAME", "").strip()
+        password = environment.get("SPLUNK_PASSWORD", "")
+        if not username or not password:
+            raise DeployError(
+                "missing required environment variable: SPLUNK_TOKEN "
+                "(or SPLUNK_USERNAME and SPLUNK_PASSWORD for a local/lab instance)"
+            )
+        headers = {"Accept": "application/json"}
+        auth = (username, password)
     collection_url = (
         f"{base_url}/servicesNS/{quote(owner, safe='')}/{quote(app, safe='')}/saved/searches"
     )
@@ -169,6 +178,7 @@ def deploy_splunk(
             response = http.get(
                 item_url,
                 headers=headers,
+                auth=auth,
                 params={"output_mode": "json"},
                 timeout=30,
                 verify=verify,
@@ -177,6 +187,7 @@ def deploy_splunk(
                 created = http.post(
                     collection_url,
                     headers=headers,
+                    auth=auth,
                     data=item["data"],
                     timeout=30,
                     verify=verify,
@@ -200,6 +211,7 @@ def deploy_splunk(
                 updated = http.post(
                     item_url,
                     headers=headers,
+                    auth=auth,
                     data=update_data,
                     timeout=30,
                     verify=verify,
