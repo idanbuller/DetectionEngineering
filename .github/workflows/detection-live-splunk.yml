@@ -46,10 +46,14 @@ jobs:
 
       - name: Start disposable Splunk
         run: |
+          set -euo pipefail
           password="$(openssl rand -hex 16)Aa1!"
+          hec_token="$(openssl rand -hex 32)"
           echo "::add-mask::$password"
+          echo "::add-mask::$hec_token"
           echo "SPLUNK_USERNAME=admin" >> "$GITHUB_ENV"
           echo "SPLUNK_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "SPLUNK_HEC_TOKEN=$hec_token" >> "$GITHUB_ENV"
           docker run -d --name detops-splunk-live \
             -p 127.0.0.1:18001:8000 \
             -p 127.0.0.1:18089:8089 \
@@ -58,6 +62,7 @@ jobs:
             -e SPLUNK_GENERAL_TERMS=--accept-sgt-current-at-splunk-com \
             -e SPLUNK_ROLE=splunk_standalone \
             -e "SPLUNK_PASSWORD=$password" \
+            -e "SPLUNK_HEC_TOKEN=$hec_token" \
             splunk/splunk:10.6.2.5
           for attempt in $(seq 1 90); do
             code="$(curl -ks -o /dev/null -w '%{http_code}' -u "admin:$password" https://127.0.0.1:18089/services/server/info || true)"
@@ -72,12 +77,15 @@ jobs:
 
       - name: Validate compiled rules against real Splunk (fixtures via HEC)
         run: |
+          set -euo pipefail
           mkdir -p build/live
           python examples/live-validation/run_splunk.py --create-index --timeout 300 \
             | tee build/live/query-validation.log
 
       - name: Run live Splunk health checks
         run: |
+          set -euo pipefail
+          mkdir -p build/live
           detops health --live --target splunk \
             --state build/health-live/state.json \
             --out-dir build/health-live | tee build/live/health.log
@@ -85,6 +93,7 @@ jobs:
 
       - name: Exercise deployment adapter (dry-run, create, idempotent update)
         run: |
+          set -euo pipefail
           mkdir -p build/live
           detops deploy splunk --dry-run | tee build/live/deploy-dry-run.log
           detops deploy splunk | tee build/live/deploy-first.log
