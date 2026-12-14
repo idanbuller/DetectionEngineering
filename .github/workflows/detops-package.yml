@@ -1,0 +1,49 @@
+name: detops-package
+
+on:
+  pull_request:
+    paths:
+      - "detops/**"
+      - "requirements/**"
+      - ".github/workflows/detops-package.yml"
+  push:
+    branches: [main]
+    paths:
+      - "detops/**"
+      - "requirements/**"
+      - ".github/workflows/detops-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detops-package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        working-directory: detops
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: detops/pyproject.toml
+      - name: Install detops with development dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check src tests
+      - name: Check formatting
+        run: ruff format --check src tests
+      - name: Unit tests
+        run: pytest -q

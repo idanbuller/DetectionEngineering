@@ -12,8 +12,8 @@ logic follows the same small loop and the loop produces evidence.
 3. **Fixtures.** Add at least one malicious-looking event and several closest benign look-alikes.
    The negative cases are where domain knowledge is captured.
 4. **Map.** If the rule needs a new data source or target, write the pipeline/mapping and update
-   `detkit.yml`. Add an explicit exclusion with a reason if a target is not ready.
-5. **Prove the loop.** Run `detkit validate`, `detkit test` and `detkit compile`. Let the PR gate
+   `detops.yml`. Add an explicit exclusion with a reason if a target is not ready.
+5. **Prove the loop.** Run `detops validate`, `detops test` and `detops compile`. Let the PR gate
    run the same steps, plus coverage and artifacts.
 6. **Deploy.** Merge, tag or manually run the protected deployment workflow. Roll rules out
    disabled, tune them, then enable them.
@@ -62,10 +62,12 @@ Every rule depends on a log source. Treat source onboarding as a first-class cha
 - record the source and owner in your inventory (the older `detections/inventory.yml` and
   `detections/mapping.yml` show one way to do this for Splunk).
 
-When a source goes stale, the rule may keep compiling while protecting nothing. The older
-`detcov` tool was built for exactly this problem: it combines rule presence with data-source
-health and validation results. A vendor-neutral programme should track data-source freshness
-per target, not only rule count.
+When a source goes stale, the rule may keep compiling while protecting nothing. `detops health`
+now provides offline schema-contract checks and live source volume, freshness, required-field,
+event-code, host, volume-trend and three-run schema-drift checks. The older `detcov` tool solves
+a related Splunk-specific problem: combining rule presence with data-source health and validation
+results. A vendor-neutral programme should track data-source freshness per target, not only rule
+count. See [health.md](health.md).
 
 ## Metrics worth tracking
 
@@ -75,20 +77,23 @@ Avoid the "number of rules" vanity metric. Useful metrics include:
 - percentage of rules with a current, explicit target mapping on every intended target;
 - number and age of target exclusions;
 - number of rules with no live validation in the last quarter;
+- live health pass rate and open schema drifts (especially age of `open_drift`);
+- catalogued health checks that are still not executed;
 - data-source freshness/SLO compliance per required source;
 - mean time from a new false positive to a new negative fixture;
 - PR gate pass rate and time-to-green;
 - failed deployments or deployment drift incidents.
 
-`detkit coverage` provides rule-presence and target compile counts. Pair it with `detcov` or a
+`detops coverage` provides rule-presence and target compile counts. Pair it with `detcov` or a
 live validation store when you need proof rather than presence.
 
 ## Daily, weekly, monthly, quarterly
 
 | Cadence | Activity |
 |---|---|
-| Every PR | Policy, fixtures, compile, coverage, artifacts |
-| Daily | Full scheduled build; failure issue; SigmaHQ upstream-drift report; data-source and live validation in the environment you own |
+| Every PR | Policy, fixtures, compile, offline health, coverage, artifacts |
+| Daily | Full scheduled build; failure issue; SigmaHQ upstream-drift report; optional live Splunk/Elastic health checks with volume/schema state |
+| Weekly/monthly | Canary validation (detval/spltest or equivalents) and health catalog expansion in the environment you own |
 | Weekly | Review new/changed SigmaHQ rules and upstream advisories; groom exclusions and false-positive issues |
 | Monthly | Run validation against canaries for high-value techniques; review detection ownership and lifecycle; rotate deployment credentials |
 | Quarterly | Threat-informed review of ATT&CK coverage gaps; prune stale rules; test rollback and break-glass process |
@@ -100,27 +105,30 @@ environment-specific.
 
 These are natural extensions of the current model, roughly in order of value:
 
-1. **Target-specific live tests.** Run a fixture event through an Elastic rule preview or a
-   Defender advanced-hunting query, not just through the Sigma matcher. Record the result in the
-   manifest next to the compile result.
+1. **Target-specific live tests.** A disposable-Splunk harness already executes compiled queries
+   against fixture events. Add an Elastic rule-preview/EQL check and Defender advanced-hunting
+   checks, and record the results next to the compile result.
 2. **A canary validation runner.** Wrap `detval`-style validation for Splunk and add equivalent
    runners for Elastic and Microsoft, scheduled behind an approval-protected environment.
-3. **Upstream SigmaHQ drift to maintenance PRs.** The daily drift report already compares curated
+3. **More executed health checks.** Use the catalog as a backlog: `dead_silence`, scheduler skips,
+   field-value drift, host drift, lookup match rate and macro/data-model checks are the highest
+   value next additions.
+4. **Upstream SigmaHQ drift to maintenance PRs.** The daily drift report already compares curated
    rules by ID and date. The next step is to open a maintenance PR automatically when an update
    appears. Keep local fixtures as the acceptance gate.
-4. **Ownership and SLA metadata.** Add an organisation extension or sidecar registry with owner,
+5. **Ownership and SLA metadata.** Add an organisation extension or sidecar registry with owner,
    tier, review date and escalation channel, then enforce it in policy.
-5. **Deployment adapters.** Start with Microsoft Defender custom detections; add prune modes only
+6. **Deployment adapters.** Start with Microsoft Defender custom detections; add prune modes only
    with mandatory approvals and an explicit manifest diff. Prefer proof of "what would be
    deleted" in a dry-run report.
-6. **Correlation rules.** Support Sigma correlation rules and their multi-event fixtures; this
+7. **Correlation rules.** Support Sigma correlation rules and their multi-event fixtures; this
    needs careful handling in both the matcher and each backend.
-7. **Exception-as-code.** First-class, expiring exceptions with reason, owner and review date,
+8. **Exception-as-code.** First-class, expiring exceptions with reason, owner and review date,
    compiled into the right vendor object rather than baked into rule filters.
-8. **Signed release bundles.** Sign the release artifact and record its hash in deployment
+9. **Signed release bundles.** Sign the release artifact and record its hash in deployment
    records; verify it at deploy time.
-9. **More pySigma backends.** Add targets only when you can map and test their log sources.
-   Some backends are easy to compile to but hard to operate well.
+10. **More pySigma backends.** Add targets only when you can map and test their log sources.
+    Some backends are easy to compile to but hard to operate well.
 
 The existing Splunk tool suite covers several of these ideas for Splunk. The next big win is to
 apply the same "prove it" standard to the other targets without making the rule language

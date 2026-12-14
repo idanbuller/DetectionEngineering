@@ -1,6 +1,6 @@
 # ECS mappings for Unix process telemetry. The official ecs_windows pipeline covers Windows;
 # this pipeline fills the gap for Linux and macOS rules in the starter pack.
-name: detkit ECS Unix field mappings
+name: detops ECS Unix field mappings
 priority: 50
 allowed_backends:
   - eql

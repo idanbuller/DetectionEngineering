@@ -3,7 +3,7 @@
 .venv-*/
 poc-workspace/
 
-# detkit generated output and local caches
+# detops generated output and local caches
 build/
 .testwork/
 .pytest_tmp*/

@@ -1,15 +1,15 @@
 # Targets and compilation
 
 A **target** is one destination query language or product. Targets are declared in
-[`detkit.yml`](../detkit.yml); each target points at an installed pySigma backend, a list of
+[`detops.yml`](../detops.yml); each target points at an installed pySigma backend, a list of
 processing pipelines, and an artifact format.
 
 The starter ships three targets:
 
 | Target | Backend | Pipelines | Native artifact | Native deploy adapter |
 |---|---|---|---|---|
-| `splunk` | `splunk` | `splunk_windows`, local CIM mapping, local index overlay | `savedsearches.conf` | Yes (`detkit deploy splunk`) |
-| `elastic` | `eql` | `ecs_windows`, local Unix ECS mapping | Kibana detection-rule NDJSON | Yes (`detkit deploy elastic`) |
+| `splunk` | `splunk` | `splunk_windows`, local CIM mapping, local index overlay | `savedsearches.conf` | Yes (`detops deploy splunk`) |
+| `elastic` | `eql` | `ecs_windows`, local Unix ECS mapping | Kibana detection-rule NDJSON | Yes (`detops deploy elastic`) |
 | `microsoft_defender` | `kusto` | `microsoft_xdr` | Per-rule KQL query files | No; publish the query files and import/deploy with your approved Microsoft process |
 
 The compiled query list is also stored in `build/compile/manifest.json` for every target.
@@ -71,10 +71,10 @@ targets:
 | Key | Meaning |
 |---|---|
 | `version` | Must be `1`. |
-| `rules_dir` | Directory scanned for `*.yml` / `*.yaml` rules. Relative to `detkit.yml`. |
+| `rules_dir` | Directory scanned for `*.yml` / `*.yaml` rules. Relative to `detops.yml`. |
 | `tests_dir` | Directory scanned for `*.test.yml` / `*.test.yaml`. |
 | `build_dir` | Generated output directory. Defaults to `build`. It is wiped by CI, not committed. |
-| `policy` | Validation switches and limits. See the reference above and [`detkit/src/detkit/config.py`](../detkit/src/detkit/config.py). |
+| `policy` | Validation switches and limits. See the reference above and [`detops/src/detops/config.py`](../detops/src/detops/config.py). |
 | `targets` | Mapping of target name to target definition. Names are used on the CLI and in artifact paths. |
 
 Unknown keys are errors. This catches typos before they silently disable a check.
@@ -153,8 +153,8 @@ receive, or split it by log source. The AWS rule uses CloudTrail field names and
 Test a change:
 
 ```bash
-detkit compile --target splunk
-detkit coverage
+detops compile --target splunk
+detops coverage
 ```
 
 ### Elastic
@@ -167,14 +167,14 @@ actually hold the data (for example, `logs-windows.sysmon_operational-*`).
 
 The generated NDJSON intentionally has an empty `threat` array and does not fabricate ATT&CK
 framework mappings. The rules retain ATT&CK tags. Add a reviewed framework mapping if your
-Elastic process requires it; `detkit` coverage is generated independently from Sigma tags.
+Elastic process requires it; `detops` coverage is generated independently from Sigma tags.
 
 The Elastic AWS CloudTrail rule is excluded until a reviewed ECS mapping and target test exist.
 
 ### Microsoft Defender XDR
 
 The target compiles to `microsoft_xdr` KQL and writes one `.kql` file per rule under
-`build/compile/microsoft_defender/queries/`. `detkit` 0.1 does not implement a native deployment
+`build/compile/microsoft_defender/queries/`. `detops` 0.1 does not implement a native deployment
 adapter for Microsoft because Defender custom detections are not deployed through the same API
 as Splunk or Kibana. Use the generated KQL and manifest with your approved pipeline (for example
 Defender custom detections, Sentinel analytics rules, or a Microsoft Graph integration), and add
@@ -197,12 +197,12 @@ Install the compatibility environment separately:
 ```bash
 python -m venv .venv-microsoft
 .venv-microsoft/bin/python -m pip install -r requirements/sigma-microsoft-xdr.txt
-export DETKIT_SIGMA_MICROSOFT="$PWD/.venv-microsoft/bin/sigma"
-detkit doctor
+export DETOPS_SIGMA_MICROSOFT="$PWD/.venv-microsoft/bin/sigma"
+detops doctor
 ```
 
 On Windows use the `.venv-microsoft\Scripts\python.exe` and `sigma.exe` paths. CI does this in
-the composite action [`.github/actions/setup-detkit`](../.github/actions/setup-detkit/action.yml).
+the composite action [`.github/actions/setup-detops`](../.github/actions/setup-detops/action.yml).
 
 The compatibility environment is used only for **conversion**. Fixture tests use `sigma match`
 from the primary environment. Do not merge the two requirement files; expect to delete the
@@ -212,9 +212,9 @@ compatibility job once the plugin catches up.
 
 1. Install the pySigma backend/pipeline package into the primary environment (for example
    `pip install pySigma-backend-loki`). Confirm `sigma list targets` and `sigma list pipelines`.
-2. Add a target in `detkit.yml` with `backend` and whichever built-in or local pipelines it
+2. Add a target in `detops.yml` with `backend` and whichever built-in or local pipelines it
    requires. Use `artifact: query_files` unless you implement an artifact renderer and adapter.
-3. Run `detkit doctor --target <name>` and `detkit compile --target <name>`.
+3. Run `detops doctor --target <name>` and `detops compile --target <name>`.
 4. If some rules cannot be translated due to missing mappings, add a reviewed `exclude` entry or
    write the pipeline. Do not disable the target globally.
 5. Add the target to CI. For a query-file target, upload the generated query files and manifest;
@@ -229,16 +229,16 @@ are independent of targets.
 Compiled output is in `build/compile/<target>/`. For quick review:
 
 ```bash
-detkit compile --target splunk
-detkit compile --target elastic
-detkit coverage
+detops compile --target splunk
+detops compile --target elastic
+detops coverage
 ```
 
-For the older Splunk linting workflow, `spl-lint` lints converted SPL. `detkit` itself does not
+For the older Splunk linting workflow, `spl-lint` lints converted SPL. `detops` itself does not
 duplicate `spl-lint`; the detection gate runs it on the generated queries:
 
 ```bash
-detkit compile --target splunk
+detops compile --target splunk
 spl-lint --no-config --fail-on warning build/compile/splunk/queries
 ```
 

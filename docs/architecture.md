@@ -12,9 +12,9 @@ deploys those artifacts when a team asks for it.
 2. **Tests describe behaviour, not a query language.** Fixtures are ordinary event objects and
    assertions (`match` / `no_match`). They do not contain Splunk, Elastic or Kusto syntax, so a
    rule's test survives a change of SIEM.
-3. **Translation is delegated to the Sigma ecosystem.** `detkit` calls the official `sigma` CLI
+3. **Translation is delegated to the Sigma ecosystem.** `detops` calls the official `sigma` CLI
    (pySigma) instead of maintaining its own converters. New backends are installed as pySigma
-   plugins and declared in `detkit.yml`.
+   plugins and declared in `detops.yml`.
 4. **Vendor differences live in configuration.** Index/sourcetype overlays, ECS field mappings,
    schedules, severity scores, and explicit target exclusions are target config or pipeline YAML.
    They never leak into a Sigma rule.
@@ -40,38 +40,50 @@ flowchart LR
     C --> M[build/compile/manifest.json]
     R --> COV[coverage<br/>ATT&CK Navigator + Markdown]
     M --> COV
-    A --> S[detkit deploy splunk]
-    B --> E[detkit deploy elastic]
+    R --> H[health<br/>fixture contracts + artifact checks]
+    M --> H
+    LIVE[Live Splunk / Elastic] <--> H
+    H --> G
+    A --> S[detops deploy splunk]
+    B --> E[detops deploy elastic]
     D --> REL[release bundle / Defender portal]
     T --> DAI[detection-daily<br/>+ failure issue]
+    H --> DAI
+    DAI --> LH[optional live health<br/>+ 3-run schema state]
+    LIVE --> LH
 ```
 
 ## What each stage proves
 
 | Stage | Question answered | What it does **not** prove |
 |---|---|---|
-| `detkit validate` | Is the rule well-formed, owned, tagged, documented and covered by both a positive and a negative fixture? | That the logic is correct or the query is valid in a vendor product |
-| `detkit test` | Does the Sigma logic match the intended events and reject the look-alikes? | That a field mapping, index name or schedule is right |
-| `detkit compile` | Can the installed pySigma backend and the target pipeline translate the rule, and do native artifacts get produced? | That the generated query returns the right results on real data |
-| `detkit deploy` | Were the compiled objects accepted by the vendor API? | That they are tuned, enabled or free of false positives |
-| Live validation (outside this default flow) | Did an authorised technique produce the expected telemetry and alert on a canary? | Ongoing data-source health, which needs continuous monitoring |
+| `detops validate` | Is the rule well-formed, owned, tagged, documented and covered by both a positive and a negative fixture? | That the logic is correct or the query is valid in a vendor product |
+| `detops test` | Does the Sigma logic match the intended events and reject the look-alikes? | That a field mapping, index name or schedule is right |
+| `detops compile` | Can the installed pySigma backend and the target pipeline translate the rule, and do native artifacts get produced? | That the generated query returns the right results on real data |
+| `detops deploy` | Were the compiled objects accepted by the vendor API? | That they are tuned, enabled or free of false positives |
+| `detops health` (offline) | Do fixtures exercise the source contracts; are the compiled manifest, query files and native artifacts intact; are there unresolved tokens? | That the live source is healthy |
+| `detops health --live` | Are data, fields, event codes, volume, timestamps and schema still healthy for the target? | That a specific malicious behaviour would be detected |
+| `examples/live-validation/run_splunk.py` | Does each compiled Splunk query actually return the positive fixtures and reject the negative ones in a real Splunk? | Production tuning, canary behaviour or Elastic parity |
+| Live validation (canary) | Did an authorised technique produce the expected telemetry and alert on a canary? | Ongoing data-source health, which needs continuous monitoring |
 
-The repository already includes tools for the last two rows: `spltest` for live Splunk unit tests
-with synthetic logs, `detval` for canary-based validation, and `detcov` for combining rule
-presence with data-source health and validation results. They remain Splunk-oriented; the
-vendor-neutral layer in this repo deliberately stops at "logic proven, translation verified,
-artifact built" unless a team adds a live validator per target.
+The repository includes `spltest` for live Splunk unit tests with synthetic logs, `detval` for
+canary-based validation, and `detcov` for combining rule presence with data-source health and
+validation results. They remain Splunk-oriented. `detops health` adds a vendor-neutral health
+catalog, source contracts and Splunk/Elastic probes; canary validation per target remains a
+separate, environment-owned activity. See [health.md](health.md).
 
 ## Package layout
 
 ```text
-detkit.yml                 # repository policy + target definitions
+detops.yml                 # repository policy + target definitions
 rules/                     # curated Sigma rules (source of truth)
 tests/                     # *.test.yml fixtures with inline events
 pipelines/splunk/          # local CIM field mapping + index overlay
 pipelines/elastic/         # local ECS mappings for Unix process telemetry
-detkit/                    # Python control plane (CLI + tests)
+health/                    # health catalog + source/target field contracts
+detops/                    # Python control plane (CLI + tests)
 requirements/              # pinned Sigma toolchains and test tools
+examples/live-validation/  # disposable-Splunk fixture validation harness
 .github/actions/           # reusable setup composite action
 .github/workflows/         # gate, daily, CD and package CI
 docs/                      # operating and extension documentation
@@ -79,9 +91,9 @@ build/                     # generated, gitignored
 ```
 
 The older Splunk-focused tools (`spl-lint`, `synthlog`, `spltest`, `detval`, `detsim`, `detcov`,
-`sigma2splunk`, `detections/`) stay at the root and work as before. `detkit` does not replace
+`sigma2splunk`, `detections/`) stay at the root and work as before. `detops` does not replace
 them; it supplies the vendor-neutral layer they lack. The one intentional cross-tool check is
-`spl-lint` running over the Splunk queries generated by `detkit compile`.
+`spl-lint` running over the Splunk queries generated by `detops compile`.
 
 ## Build artifacts
 
@@ -104,6 +116,10 @@ build/
 │   ├── attack-navigator.json
 │   ├── coverage.json
 │   └── coverage.md
+├── health/
+│   ├── health.json                   # offline/live check results + catalog view
+│   ├── health.md                     # job-summary Markdown
+│   └── state.json                    # volume baselines + 3-run schema drift (live)
 └── test-results.xml                  # when --junit is used
 ```
 
@@ -123,11 +139,11 @@ index pattern. The target pipeline list bridges that gap:
   environment.
 - **Elastic:** the official `ecs_windows` pipeline maps Windows fields to ECS.
   `pipelines/elastic/field_mappings.yml` adds ECS mappings for Linux and macOS process telemetry.
-  Index patterns are set per target in `detkit.yml` and injected into the NDJSON.
+  Index patterns are set per target in `detops.yml` and injected into the NDJSON.
 - **Microsoft Defender XDR:** the compatibility environment uses the `microsoft_xdr` pipeline from
   the Kusto backend, which maps process, registry and cloud sources to Defender tables.
 
-`detkit doctor` converts a tiny probe rule through every configured target. It catches missing
+`detops doctor` converts a tiny probe rule through every configured target. It catches missing
 backends, broken plugins and invalid pipeline YAML before the real corpus runs.
 
 ### Why some rules are excluded from a target
@@ -136,7 +152,7 @@ Vendor portability of the **rule** is not the same as ready-made **field parity*
 target. The current starter pack ships an AWS CloudTrail rule that compiles to Splunk, but the
 Elastic and Microsoft targets list it under `exclude` with a reason because this repository does
 not yet contain a reviewed ECS AWS mapping or a Kusto CloudTrail table mapping. That is visible
-in `detkit compile`, the manifest and the coverage report. To add support, write and review a
+in `detops compile`, the manifest and the coverage report. To add support, write and review a
 pipeline, remove the exclusion, and add target-specific verification for it. Silent fall-through
 to unmapped fields is exactly what this design tries to avoid.
 
@@ -149,7 +165,7 @@ major version. As of 2026-12-14:
   `sigma match`, which powers the fixture tests.
 - The published Kusto backend works with sigma-cli 3.1.0 / pySigma 1.5.x, not with pySigma 2.x.
   It therefore lives in a separate virtual environment
-  (`requirements/sigma-microsoft-xdr.txt`) and is selected by `DETKIT_SIGMA_MICROSOFT`.
+  (`requirements/sigma-microsoft-xdr.txt`) and is selected by `DETOPS_SIGMA_MICROSOFT`.
 - This is intentionally encoded in files and CI rather than hidden in a wiki page. Remove the
   compatibility environment when the Kusto plugin supports pySigma 2.x.
 
@@ -157,14 +173,16 @@ major version. As of 2026-12-14:
 
 The control plane is intentionally small. Likely extensions, in priority order:
 
-1. Target-specific live validation (for example, Splunk `spltest` results, an Elastic rule
-   execution check, or Defender advanced-hunting queries) after `compile`.
-2. Native deployment adapters for Microsoft Defender custom detections and other backends that
+1. Live validation for more targets: an Elastic rule-execution check, Defender advanced-hunting
+   queries, and canary-based validation. A disposable-Splunk fixture harness already exists.
+2. More executed health checks from [health/catalog.yml](../health/catalog.yml), especially
+   `dead_silence`, scheduler checks, field-value drift, host drift and lookup/macro checks.
+3. Native deployment adapters for Microsoft Defender custom detections and other backends that
    expose an API.
-3. Sigma correlation rule support, which requires additional matcher and backend work.
-4. Automatic maintenance PRs driven by the daily upstream-drift report (the report itself is
+4. Sigma correlation rule support, which requires additional matcher and backend work.
+5. Automatic maintenance PRs driven by the daily upstream-drift report (the report itself is
    implemented; opening a PR remains a manual follow-up).
-5. Tenant-specific policy packs (required tags, owners, SLA metadata) layered over `detkit.yml`.
+6. Tenant-specific policy packs (required tags, owners, SLA metadata) layered over `detops.yml`.
 
 None of these changes the invariant: the source rule remains portable Sigma, and vendor
 specifics stay in adapters, pipelines and configuration.

@@ -6,9 +6,9 @@ workflow. The older tool-specific workflows remain.
 
 | Workflow | File | Trigger | Purpose |
 |---|---|---|---|
-| `detection-gate` | [detection-gate.yml](../.github/workflows/detection-gate.yml) | every pull request, push to `main`, manual | Validate policy, run fixture tests, compile all targets, build coverage, upload artifacts and comment on PRs |
-| `detection-daily` | [detection-daily.yml](../.github/workflows/detection-daily.yml) | daily at 05:17 UTC, manual | Same full build every day, a SigmaHQ upstream-drift report, plus opening/updating a failure issue |
-| `detkit-package` | [detkit-package.yml](../.github/workflows/detkit-package.yml) | changes to `detkit/**` or `requirements/**` | Lint, format-check and unit-test the control plane on Python 3.11–3.13 |
+| `detection-gate` | [detection-gate.yml](../.github/workflows/detection-gate.yml) | every pull request, push to `main`, manual | Validate policy, run fixture tests, compile all targets, run offline health checks, build coverage, upload artifacts and comment on PRs |
+| `detection-daily` | [detection-daily.yml](../.github/workflows/detection-daily.yml) | daily at 05:17 UTC, manual | Same full build every day, a SigmaHQ upstream-drift report, optional live health checks, plus opening/updating failure issues |
+| `detops-package` | [detops-package.yml](../.github/workflows/detops-package.yml) | changes to `detops/**` or `requirements/**` | Lint, format-check and unit-test the control plane on Python 3.11–3.13 |
 | `detection-cd` | [detection-cd.yml](../.github/workflows/detection-cd.yml) | manual, or tag push `detection-v*` | Build release bundle, publish a GitHub Release for tags, deploy to Splunk/Elastic when manually requested |
 | existing tool CI | [spl-lint.yml](../.github/workflows/spl-lint.yml), [spltest.yml](../.github/workflows/spltest.yml), ... | path-filtered | Continue to test the original Splunk tool suite |
 
@@ -20,28 +20,31 @@ path-filtered and are best treated as advisory or as additional checks.
 
 Every pull request runs these steps on Ubuntu with Python 3.12:
 
-1. Install `detkit`, the primary Sigma toolchain and the compatibility-pinned Microsoft
+1. Install `detops`, the primary Sigma toolchain and the compatibility-pinned Microsoft
    environment.
-2. `detkit doctor` — confirm each Sigma binary, backend and pipeline can convert a probe rule.
-3. `detkit validate` — enforce metadata, ATT&CK technique tags, test presence, and required
+2. `detops doctor` — confirm each Sigma binary, backend and pipeline can convert a probe rule.
+3. `detops validate` — enforce metadata, ATT&CK technique tags, test presence, and required
    positive/negative cases.
-4. `detkit test` — execute every fixture with `sigma match`, produce JUnit XML.
-5. `detkit compile` — convert every non-excluded rule for Splunk, Elastic and Microsoft Defender,
+4. `detops test` — execute every fixture with `sigma match`, produce JUnit XML.
+5. `detops compile` — convert every non-excluded rule for Splunk, Elastic and Microsoft Defender,
    producing `savedsearches.conf`, `detection-rules.ndjson`, KQL files and the manifest.
 6. `spl-lint --no-config --fail-on warning build/compile/splunk/queries` — lint the generated SPL
    with the repository's existing Splunk linter. Info-level leading wildcards are allowed; new
    warnings or errors fail the gate.
-7. `detkit coverage` — write the ATT&CK Navigator layer, JSON data and Markdown summary; append the
+7. `detops health` — run offline health checks (fixture/source contracts, manifest and artifact
+   integrity, unrendered template tokens, disabled-target reporting); append its Markdown to the
+   job summary. Live vendor probes are not run on PRs.
+8. `detops coverage` — write the ATT&CK Navigator layer, JSON data and Markdown summary; append the
    Markdown to the job summary.
-8. Run `detkit deploy splunk --dry-run` and `detkit deploy elastic --dry-run` to prove the
+9. Run `detops deploy splunk --dry-run` and `detops deploy elastic --dry-run` to prove the
    manifest and native artifacts are usable by the deployment adapters without calling a vendor.
-9. Upload `build/` as the `detection-build` artifact (kept for 14 days).
-10. For same-repository pull requests, create or update a coverage comment containing a hidden
+10. Upload `build/` as the `detection-build` artifact (kept for 14 days).
+11. For same-repository pull requests, create or update a coverage comment containing a hidden
     marker, so re-runs update the existing comment instead of adding noise. Fork pull requests
     skip the comment step because GitHub gives them a read-only token. Their tests still run.
 
-To make this real, protect `main` and require the `detection-gate / gate` check. Add other checks
-(for example `detkit-package` and the older tool jobs) if you want them enforced. Do not mark a
+To make this real, protect `main` and require the `gate` check from the `detection-gate` workflow. Add other checks
+(for example `detops-package` and the older tool jobs) if you want them enforced. Do not mark a
 path-filtered workflow as required unless you remove its `paths` filter or add an always-running
 placeholder job.
 
@@ -50,10 +53,9 @@ Push-to-main runs the same build. It does not deploy; deployment is intentionall
 ## Daily checks
 
 `detection-daily` runs at 05:17 UTC every day or on demand. It runs the same doctor, policy,
-fixture-test, compile, spl-lint, coverage and deployment dry-run steps as the PR gate and uploads
-a 30-day artifact. Running the
-same tests on a schedule catches toolchain drift when images, dependency indexes or upstream
-packages move, and gives the team a daily heartbeat for the detection content.
+fixture-test, compile, spl-lint, offline health, coverage and deployment dry-run steps as the PR
+gate and uploads a 30-day artifact. Running the same tests on a schedule catches runner-image and
+toolchain drift and gives the team a daily heartbeat for the detection content.
 
 On failure, the `Open or update a daily-failure issue` step:
 
@@ -67,10 +69,10 @@ Close the issue once the build is green. The workflow keeps updating it while it
 ### Upstream drift job
 
 The daily workflow also has an `upstream-drift` job, running in parallel with the gate. It
-installs only `detkit`, clones SigmaHQ's `rules/` directory, and runs:
+installs only `detops`, clones SigmaHQ's `rules/` directory, and runs:
 
 ```bash
-detkit upstream --upstream "$RUNNER_TEMP/sigma-upstream/rules" --out-dir build/upstream
+detops upstream --upstream "$RUNNER_TEMP/sigma-upstream/rules" --out-dir build/upstream
 ```
 
 The command matches curated rules to upstream rules by Sigma `id` and compares the effective
@@ -82,11 +84,23 @@ fail the daily build. Review the table, pull the upstream change into the rule a
 and let the PR gate prove it. Pass `--fail-on-updates` if you later want to turn drift into a
 hard gate.
 
-The daily workflow does **not** execute attacks and has no vendor secrets. Live validation is a
-separate, environment-owned concern. The repository's Splunk tools can add it: `detval` runs an
-Atomic Red Team test on a canary and verifies telemetry in Splunk, and `spltest` can run unit
-tests against a live Splunk. Run them from a canary runner in your environment, with separate
-credentials and approvals; do not add production secrets to the PR or daily gate.
+### Live health job
+
+The daily workflow's `live-health` job is optional and runs only when the repository variable
+`DETOPS_LIVE_HEALTH_ENABLED` is `true`. It needs the successful build artifact from `gate`,
+executes `detops health --live` behind the `detection-health` environment, caches the
+volume/schema state, uploads the live report, and opens/updates an issue labelled
+`detection-health-failure` on failure. Configure `detection-health` with read-only Splunk and/or
+Elastic health credentials and set `DETOPS_LIVE_HEALTH_TARGETS` (default `splunk`; use
+`splunk elastic` for both). The full setup, thresholds, state model and slide-derived check
+catalog are in [health.md](health.md).
+
+The daily gate and the PR gate do **not** execute attacks and have no vendor secrets. The live
+health job receives read-only search credentials via its protected environment; it never deploys.
+For attack-driven canary validation use the existing Splunk tools (`detval` runs an Atomic Red
+Team test and verifies telemetry; `spltest` runs unit tests against a live Splunk) from a canary
+runner with separate credentials and approvals. Do not add production secrets to the PR or daily
+gate.
 
 ## Continuous delivery
 
@@ -127,7 +141,7 @@ Inputs:
 | Input | Default | Meaning |
 |---|---|---|
 | `targets` | empty | Comma/space-separated target names to deploy. Empty means build only. Supported adapters: `splunk`, `elastic`. |
-| `dry_run` | `true` | With `true`, the deploy job runs `detkit deploy --dry-run`; no vendor API is called and secrets are not required. |
+| `dry_run` | `true` | With `true`, the deploy job runs `detops deploy --dry-run`; no vendor API is called and secrets are not required. |
 
 The deployment jobs run only on `workflow_dispatch` when the target name appears in `targets`.
 They use the GitHub environment `detection-production`. Create that environment and configure
@@ -141,11 +155,11 @@ Recommended procedure:
    artifact. Confirm the desired rules are compiled and not excluded.
 2. Run again with `dry_run=false` after the environment approval.
 3. Confirm the vendor tenant receives the rules. Rules are created **disabled/not enabled** unless
-   `enabled: true` is set in `detkit.yml`. Enable them only after tuning and validation.
+   `enabled: true` is set in `detops.yml`. Enable them only after tuning and validation.
 
 Deployment semantics:
 
-- **Splunk:** each compiled rule becomes a saved search named `detkit_<sigma-uuid>`. The adapter
+- **Splunk:** each compiled rule becomes a saved search named `detops_<sigma-uuid>`. The adapter
   looks it up under `/servicesNS/{owner}/{app}/saved/searches`, creates it if missing, or updates
   it. Credentials come from `SPLUNK_URL` and `SPLUNK_TOKEN`; namespace and TLS variables are
   documented in [deploying.md](deploying.md). It never deletes searches.
@@ -173,7 +187,7 @@ In the `detection-production` environment or repository settings:
 | `KIBANA_SPACE` | variable | Elastic deploy | Optional Kibana space ID |
 | `KIBANA_INSECURE` | variable | Elastic deploy | Set `true` only for a lab with self-signed TLS |
 
-Do not put credentials in `detkit.yml`, target pipelines, fixtures or examples. Pull-request
+Do not put credentials in `detops.yml`, target pipelines, fixtures or examples. Pull-request
 workflows never receive environment secrets.
 
 ### Deployment workflow permissions
@@ -205,18 +219,18 @@ commands:
 
 ```bash
 python -m pip install -r requirements/sigma-targets.txt -r requirements/test-tools.txt
-python -m pip install -e ./detkit -e ./spl-lint
+python -m pip install -e ./detops -e ./spl-lint
 
 # Optional Microsoft compatibility environment:
 python -m venv .venv-microsoft
 .venv-microsoft/bin/python -m pip install -r requirements/sigma-microsoft-xdr.txt
-export DETKIT_SIGMA_MICROSOFT="$PWD/.venv-microsoft/bin/sigma"
+export DETOPS_SIGMA_MICROSOFT="$PWD/.venv-microsoft/bin/sigma"
 
-detkit doctor
-detkit validate
-detkit test --junit build/test-results.xml
-detkit compile
-detkit coverage
+detops doctor
+detops validate
+detops test --junit build/test-results.xml
+detops compile
+detops coverage
 ```
 
 A portable pipeline has the same shape:
@@ -224,7 +238,7 @@ A portable pipeline has the same shape:
 - **Pull request stage:** doctor, validate, test, compile all targets, lint generated SPL,
   coverage, deployment dry-runs. Archive `build/`.
 - **Scheduled stage:** repeat the same build daily and notify on failure.
-- **Deployment stage:** manual approval, then `detkit deploy <target>` using a bundle from the
+- **Deployment stage:** manual approval, then `detops deploy <target>` using a bundle from the
   build stage. Keep credentials in the CI system's protected secret store.
 
 For example, GitLab CI can use a `python:3.12` image and the same commands; Jenkins can run them
@@ -237,8 +251,8 @@ command order and artifact handoff, not the YAML itself.
 Fast feedback before pushing:
 
 ```bash
-detkit validate
-detkit test --verbose
+detops validate
+detops test --verbose
 ```
 
 Install the pre-commit hook if you use pre-commit:
@@ -247,13 +261,13 @@ Install the pre-commit hook if you use pre-commit:
 pre-commit install
 ```
 
-It runs `detkit validate`. Fixture tests are lightweight enough to run manually before every
+It runs `detops validate`. Fixture tests are lightweight enough to run manually before every
 push and are always run by CI.
 
 ## Keeping dependencies current
 
 The Sigma toolchain is pinned in `requirements/`. Update pins in a dedicated PR and let the gate
-run `detkit doctor` plus compilation. Watch the compatibility note in
+run `detops doctor` plus compilation. Watch the compatibility note in
 [targets.md](targets.md): a new pySigma/pySigma-backend-kusto release may allow the separate
 Microsoft environment to be removed. Never update only the Kusto backend without checking
 `sigma-cli` and pySigma compatibility.

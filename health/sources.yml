@@ -1,0 +1,141 @@
+# Health source definitions.
+#
+# A "source" is a log source the detections depend on. It binds:
+#   - rules to a log source (rules: relative paths or globs),
+#   - the fields test fixtures must exercise (fixture_contract),
+#   - how to find that data in each live target (index/filter/field names),
+#   - the target-side fields whose presence and type form the schema contract.
+#
+# The field names below are for this starter's pipelines (see pipelines/ and
+# build/compile/<target>/queries/). Tune them when you tune the pipeline.
+version: 1
+
+sources:
+  windows_process_creation:
+    description: Windows process creation from Sysmon/EDR telemetry.
+    rules:
+      - windows/process_creation/proc_creation_win_office_susp_child_processes.yml
+      - windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+      - windows/process_creation/proc_creation_win_rundll32_process_dump_via_comsvcs.yml
+      - windows/process_creation/proc_creation_win_susp_shadow_copies_deletion.yml
+    fixture_contract:
+      Image: string
+      CommandLine: string
+      ParentImage: string
+    splunk:
+      filter: 'index=security sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1'
+      fields:
+        required:
+          process: string
+          cmdline: string
+          parent_process: string
+          process_name: string
+        host: host
+        eventcode: EventCode
+        expected_eventcodes: ['1']
+    elastic:
+      index: logs-windows.sysmon_operational-*
+      timestamp: '@timestamp'
+      fields:
+        required:
+          process.executable: string
+          process.command_line: string
+          process.parent.executable: string
+          process.pe.original_file_name: string
+        host: host.name
+        eventcode: event.code
+        expected_eventcodes: ['1']
+
+  windows_registry_set:
+    description: Windows registry value changes from Sysmon/EDR telemetry.
+    rules:
+      - windows/registry/registry_set/registry_set_amsi_disable.yml
+    fixture_contract:
+      TargetObject: string
+      Details: string
+    splunk:
+      filter: 'index=security sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=13'
+      fields:
+        required:
+          registry_path: string
+          registry_value: string
+        host: host
+        eventcode: EventCode
+        expected_eventcodes: ['13']
+    elastic:
+      index: logs-windows.sysmon_operational-*
+      timestamp: '@timestamp'
+      fields:
+        required:
+          registry.path: string
+          registry.data.strings: string
+        host: host.name
+        eventcode: event.code
+        expected_eventcodes: ['13']
+
+  linux_process_creation:
+    description: Linux process creation.
+    rules:
+      - linux/process_creation/proc_creation_lnx_curl_wget_exec_tmp.yml
+    fixture_contract:
+      Image: string
+      CommandLine: string
+    splunk:
+      filter: 'index=security sourcetype="linux:sysmon"'
+      fields:
+        required:
+          process: string
+          cmdline: string
+          parent_process: string
+        host: host
+    elastic:
+      index: logs-linux.sysmon-*
+      timestamp: '@timestamp'
+      fields:
+        required:
+          process.executable: string
+          process.command_line: string
+          process.parent.executable: string
+        host: host.name
+
+  macos_process_creation:
+    description: macOS process creation.
+    rules:
+      - macos/process_creation/proc_creation_macos_clipboard_access_via_osascript.yml
+    fixture_contract:
+      Image: string
+      CommandLine: string
+      ParentImage: string
+    splunk:
+      filter: 'index=security sourcetype="edr:process"'
+      fields:
+        required:
+          process: string
+          cmdline: string
+          parent_process: string
+        host: host
+    elastic:
+      index: logs-macos.endpoint-*
+      timestamp: '@timestamp'
+      fields:
+        required:
+          process.executable: string
+          process.command_line: string
+          process.parent.executable: string
+        host: host.name
+
+  aws_cloudtrail:
+    description: AWS CloudTrail sign-in events via Splunk; no reviewed Elastic mapping yet.
+    rules:
+      - cloud/aws/aws_cloudtrail_console_login_success_without_mfa.yml
+    fixture_contract:
+      eventName: string
+      additionalEventData.MFAUsed: string
+      responseElements.ConsoleLogin: string
+    splunk:
+      filter: 'index=security sourcetype="aws:cloudtrail"'
+      fields:
+        required:
+          eventName: string
+        host: host
+    # elastic: intentionally absent; the AWS rule is excluded from the Elastic target.

@@ -1,0 +1,471 @@
+# Detection health check catalog, organised by the three layers in the health slide:
+#   Detection -> this rule, on production data
+#   Platform  -> the telemetry plane, not one rule
+#   Schema    -> contract drift is only real after repeated observations
+#
+# implementation:
+#   implemented -> detops health executes this check today
+#   covered     -> the same signal is produced by another executed check (covered_by)
+#   cataloged   -> captured as an idea and a design target; not executed yet
+#
+# This file is read by `detops health` for the catalog view and by the docs/tests that keep
+# slide coverage honest. It does not contain query logic.
+version: 1
+
+checks:
+  # ---------------------------------------------------------------------------
+  # Detection: data died
+  # ---------------------------------------------------------------------------
+  - id: log_coverage
+    title: Log coverage
+    group: Detection
+    area: Data died
+    question: Is the expected data still arriving for this rule's log source in the health window?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+    note: Uses per-source filters from health/sources.yml and the configured window.
+
+  - id: sourcetype_exists
+    title: Sourcetype / dataset exists
+    group: Detection
+    area: Data died
+    question: Does the expected sourcetype or data stream still exist under the source filter?
+    implementation: covered
+    covered_by: log_coverage
+    targets: [splunk, elastic]
+    severity: high
+
+  - id: ingestion_latency
+    title: Ingestion latency
+    group: Detection
+    area: Data died
+    question: Is the newest event in the window within the allowed ingestion-latency threshold?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+    note: Latest event time is compared with now using health.max_ingestion_latency.
+
+  - id: cribl_field_drop
+    title: Field dropped by the collector/pipeline
+    group: Detection
+    area: Data died
+    question: Did a collector or parsing layer silently drop a field the detection needs?
+    implementation: cataloged
+    targets: []
+    severity: high
+    note: Vendor-specific collector telemetry belongs in a target adapter, not in the Sigma rule.
+
+  - id: parser_field_dead
+    title: Parser field is dead
+    group: Detection
+    area: Data died
+    question: Are the target-side fields required by detection logic present for recent events?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+    note: Requires each required source field to be present in at least health.required_field_threshold of events.
+
+  # ---------------------------------------------------------------------------
+  # Detection: logic died
+  # ---------------------------------------------------------------------------
+  - id: fields
+    title: Required fields exist
+    group: Detection
+    area: Logic died
+    question: Do the fields the rule reads still exist?
+    implementation: covered
+    covered_by: parser_field_dead
+    targets: [splunk, elastic]
+    severity: high
+
+  - id: field_cardinality
+    title: Field cardinality collapse
+    group: Detection
+    area: Logic died
+    question: Did a key field collapse to one value or lose its expected cardinality?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: field_value_mismatch
+    title: Field value mismatch
+    group: Detection
+    area: Logic died
+    question: Do observed key values still match the values the rule expects?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: field_value_drift
+    title: Field value drift
+    group: Detection
+    area: Logic died
+    question: Is the distribution of a key field shifting away from its baseline?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: eventtype_tags
+    title: Eventtypes and tags resolve
+    group: Detection
+    area: Logic died
+    question: Do eventtypes and tags used by the search still resolve?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: event_filter_excludes
+    title: Event filter excludes everything
+    group: Detection
+    area: Logic died
+    question: Does a filter or whitelist now exclude all expected activity?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  - id: filter_regex_dead
+    title: Filter regex never matches
+    group: Detection
+    area: Logic died
+    question: Is a regex in a filter or exclusion now dead?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: macro_lookup
+    title: Macro or lookup referenced correctly
+    group: Detection
+    area: Logic died
+    question: Do referenced macros and lookups resolve at health-check time?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  - id: macro_definition
+    title: Macro definition changed
+    group: Detection
+    area: Logic died
+    question: Did a macro the detection depends on change or become empty?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  - id: lookup_match_rate
+    title: Lookup match rate
+    group: Detection
+    area: Logic died
+    question: Does the lookup used for enrichment still match expected keys?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: datamodel_acceleration
+    title: Data model acceleration
+    group: Detection
+    area: Logic died
+    question: Is the accelerated data model fresh and enabled?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  # ---------------------------------------------------------------------------
+  # Detection: the search is sick
+  # ---------------------------------------------------------------------------
+  - id: bad_requests
+    title: Bad searches or API requests
+    group: Detection
+    area: The search is sick
+    question: Are compile, search or health-probe requests failing?
+    implementation: implemented
+    targets: [offline, splunk, elastic]
+    severity: high
+
+  - id: runtime_performance
+    title: Search runtime regression
+    group: Detection
+    area: The search is sick
+    question: Is the search taking materially longer than its baseline?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: scheduler_skips
+    title: Scheduler skips
+    group: Detection
+    area: The search is sick
+    question: Is the scheduler skipping runs?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: schedule_window
+    title: Schedule window misses
+    group: Detection
+    area: The search is sick
+    question: Does the schedule window leave gaps or miss runs?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: disabled
+    title: Rule or search is disabled
+    group: Detection
+    area: The search is sick
+    question: Will this target deploy or keep the rule enabled?
+    implementation: implemented
+    targets: [offline]
+    severity: medium
+    note: Reported as informational because starter targets intentionally deploy disabled.
+
+  # ---------------------------------------------------------------------------
+  # Detection: the alert is sick
+  # ---------------------------------------------------------------------------
+  - id: dead_silence
+    title: Dead silence
+    group: Detection
+    area: The alert is sick
+    question: Has a rule that should produce alerts gone silent?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  - id: rule_action
+    title: Alert action failure
+    group: Detection
+    area: The alert is sick
+    question: Are alert actions failing?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  - id: notable_trend
+    title: Notable trend
+    group: Detection
+    area: The alert is sick
+    question: Did notable volume drop or spike unexpectedly?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: unrendered_tokens
+    title: Unrendered tokens
+    group: Detection
+    area: The alert is sick
+    question: Do compiled searches contain unresolved template tokens?
+    implementation: implemented
+    targets: [offline]
+    severity: high
+
+  - id: suppression
+    title: Suppression is hiding alerts
+    group: Detection
+    area: The alert is sick
+    question: Is suppression silencing expected alerts?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: throttle_effectiveness
+    title: Throttle effectiveness
+    group: Detection
+    area: The alert is sick
+    question: Is throttling dropping more alerts than intended?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: throttle_sanity
+    title: Throttle sanity
+    group: Detection
+    area: The alert is sick
+    question: Is the throttle configuration structurally sane?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  # ---------------------------------------------------------------------------
+  # Platform
+  # ---------------------------------------------------------------------------
+  - id: meta_health
+    title: Manifest and artifact health
+    group: Platform
+    area: Can we even see
+    question: Is the compiled manifest present, complete and are its artifacts on disk?
+    implementation: implemented
+    targets: [offline]
+    severity: high
+
+  - id: index_health
+    title: Index / dataset health
+    group: Platform
+    area: Can we even see
+    question: Does the index or data stream exist and accept searches?
+    implementation: implemented
+    targets: [elastic]
+    severity: high
+    note: Elastic index_not_found responses map to this check; Splunk index absence currently surfaces as log_coverage.
+
+  - id: volume_trend
+    title: Volume trend
+    group: Platform
+    area: Volume and silence
+    question: Has event volume dropped or spiked versus the previous successful run?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+    note: Baseline is kept in the health state file; the first run records a baseline.
+
+  - id: source_stopped
+    title: Source stopped
+    group: Platform
+    area: Volume and silence
+    question: Has a previously active source stopped sending events?
+    implementation: covered
+    covered_by: log_coverage
+    targets: [splunk, elastic]
+    severity: high
+
+  - id: host_coverage
+    title: Host coverage
+    group: Platform
+    area: Hosts and codes
+    question: Are enough hosts represented in the recent data?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: medium
+    note: Threshold is health.min_hosts; tune it per source or environment.
+
+  - id: host_drift
+    title: Host set drift
+    group: Platform
+    area: Hosts and codes
+    question: Did the set of reporting hosts change unexpectedly?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: host_missing_event
+    title: Host missing expected event
+    group: Platform
+    area: Hosts and codes
+    question: Is a host that usually reports a given event type now missing it?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: eventcode_coverage
+    title: Event code coverage
+    group: Platform
+    area: Hosts and codes
+    question: Do the expected event codes still appear?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+    note: Uses fields.eventcode and fields.expected_eventcodes from health/sources.yml.
+
+  - id: eventtype_freshness
+    title: Eventtype freshness
+    group: Platform
+    area: Hosts and codes
+    question: Are eventtypes still seeing fresh events?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  - id: sourcetype_latency
+    title: Sourcetype latency
+    group: Platform
+    area: Time and scheduler
+    question: Is a specific sourcetype lagging behind ingestion?
+    implementation: cataloged
+    targets: []
+    severity: medium
+    note: ingestion_latency covers the per-source view of this signal.
+
+  - id: event_time_extracted
+    title: Event time extracted correctly
+    group: Platform
+    area: Time and scheduler
+    question: Is the event timestamp parsed rather than falling back to ingest time?
+    implementation: cataloged
+    targets: []
+    severity: high
+
+  - id: future_timestamps
+    title: Future timestamps
+    group: Platform
+    area: Time and scheduler
+    question: Are events arriving with timestamps in the future?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: medium
+    note: Controlled by health.max_future_events.
+
+  - id: scheduler_starvation
+    title: Scheduler starvation
+    group: Platform
+    area: Time and scheduler
+    question: Is the scheduler starved or skipping jobs?
+    implementation: cataloged
+    targets: []
+    severity: medium
+
+  # ---------------------------------------------------------------------------
+  # Schema
+  # ---------------------------------------------------------------------------
+  - id: today_sample
+    title: Today's sample exists
+    group: Schema
+    area: Contract drift
+    question: Did the live probe obtain a recent sample to compare with the contract?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+
+  - id: silent
+    title: Drift pending confirmation
+    group: Schema
+    area: Contract drift
+    question: Is a field missing or mistyped on some runs but not yet confirmed?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: low
+    note: Informational until health.schema_drift_runs consecutive misses open a drift.
+
+  - id: new_drift
+    title: New schema drift
+    group: Schema
+    area: Contract drift
+    question: Has a field just reached the consecutive-miss threshold?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+
+  - id: open_drift
+    title: Open schema drift
+    group: Schema
+    area: Contract drift
+    question: Is a confirmed schema drift still present?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: high
+
+  - id: resolved_drift
+    title: Resolved schema drift
+    group: Schema
+    area: Contract drift
+    question: Did a previously observed drift resolve?
+    implementation: implemented
+    targets: [splunk, elastic]
+    severity: info
+
+  - id: schema_contract
+    title: Fixture schema contract
+    group: Schema
+    area: Fixtures
+    question: Do the fixtures exercise the required fields with the expected types?
+    implementation: implemented
+    targets: [offline]
+    severity: high
+    note: Keeps vendor-neutral fixture tests representative of the source contract.

@@ -1,11 +1,11 @@
 # Deploying compiled detections
 
-`detkit` deploys from the compiled manifest, not by re-running conversion. For a safe rollout:
+`detops` deploys from the compiled manifest, not by re-running conversion. For a safe rollout:
 
 ```bash
-detkit compile                       # or detkit build
+detops compile                       # or detops build
 cat build/compile/manifest.json      # inspect target counts and rule queries
-detkit deploy splunk --dry-run       # show the planned saved-search upserts
+detops deploy splunk --dry-run       # show the planned saved-search upserts
 ```
 
 The public repository does not include live vendor credentials, and its CI validates the adapters
@@ -40,21 +40,21 @@ Example for PowerShell:
 $env:SPLUNK_URL = "https://splunk-lab.example.com:8089"
 $env:SPLUNK_TOKEN = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText
 $env:SPLUNK_APP = "detection_engineering"
-detkit deploy splunk --dry-run
-detkit deploy splunk
+detops deploy splunk --dry-run
+detops deploy splunk
 ```
 
 ### What the adapter does
 
 For each compiled rule in `build/compile/manifest.json`:
 
-- Name: `detkit_<sigma-uuid>`.
+- Name: `detops_<sigma-uuid>`.
 - Lookup: `GET /servicesNS/{owner}/{app}/saved/searches/<name>`.
 - If missing: `POST /servicesNS/{owner}/{app}/saved/searches` with `name` and search settings.
 - If present: `POST /servicesNS/{owner}/{app}/saved/searches/<name>` to update it.
 - Payload includes `search`, `description`, `disabled`, `is_scheduled`, `cron_schedule`,
   `dispatch.earliest_time` and `dispatch.latest_time`, derived from the target definition in
-  `detkit.yml` and the generated manifest.
+  `detops.yml` and the generated manifest.
 
 `disabled` is `1` when `enabled: false` (the default) and `0` when `enabled: true`. The search
 stays schedulable in Splunk, but does not run until enabled. After validation, set
@@ -87,7 +87,7 @@ reverted bundle if the rule still exists; otherwise remove it manually.
    Alerts management). Use a dedicated key for CI.
 3. A non-production space for the first rollout. Set `KIBANA_SPACE` to use a space; the adapter
    prefixes the URL with `/s/<space>`.
-4. A reviewed `index_patterns` list and data view mapping in `detkit.yml`. The starter's broad
+4. A reviewed `index_patterns` list and data view mapping in `detops.yml`. The starter's broad
    list is not a production recommendation.
 
 ### Environment contract
@@ -141,22 +141,22 @@ there.
 
 ## Microsoft Defender XDR
 
-There is no native deployment adapter in `detkit` 0.1. `detkit compile` generates one KQL file
+There is no native deployment adapter in `detops` 0.1. `detops compile` generates one KQL file
 per rule under `build/compile/microsoft_defender/queries/` and records it in the manifest. Use
 those query files with your approved process:
 
 - create/update custom detections in the Microsoft Defender portal;
 - feed them into a Microsoft Sentinel or Defender repository deployment pipeline; or
-- add a new adapter in `detkit/deploy.py` for the Microsoft Graph or Azure API your organisation
+- add a new adapter in `detops/deploy.py` for the Microsoft Graph or Azure API your organisation
   uses, with mocked-unit tests and a protected CI environment.
 
 If you do not want to install the compatibility environment, run
-`detkit build --target splunk --target elastic` so the Microsoft target is not selected. Selecting
-it without `DETKIT_SIGMA_MICROSOFT` makes the compile fail with a target-level error.
+`detops build --target splunk --target elastic` so the Microsoft target is not selected. Selecting
+it without `DETOPS_SIGMA_MICROSOFT` makes the compile fail with a target-level error.
 
 ## Adding a deployment adapter
 
-The reference implementations are [`deploy_splunk` and `deploy_elastic`](../detkit/src/detkit/deploy.py).
+The reference implementations are [`deploy_splunk` and `deploy_elastic`](../detops/src/detops/deploy.py).
 A new adapter should:
 
 1. accept a compiled manifest and a target name; validate the target's backend/artifact;

@@ -12,15 +12,15 @@
 - [ ] Filters and exclusions have a negative fixture that proves them.
 - [ ] Upstream attribution (`rules/NOTICE`) and license are intact.
 - [ ] No customer telemetry, credentials, internal hostnames or analyst data are included.
-- [ ] Target exclusions or mapping gaps have an explicit reason in `detkit.yml`.
+- [ ] Target exclusions or mapping gaps have an explicit reason in `detops.yml`.
 
 ## How it was tested
 
 ```text
-detkit validate
-detkit test
-detkit compile
-detkit coverage
+detops validate
+detops test
+detops compile
+detops coverage
 ```
 
 <details>

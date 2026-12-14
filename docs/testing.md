@@ -1,7 +1,7 @@
 # Writing and running detection tests
 
 A detection test is a vendor-neutral assertion about a Sigma rule: *this event must match* or
-*this look-alike must not*. `detkit test` sends the events and the rule to pySigma's matching
+*this look-alike must not*. `detops test` sends the events and the rule to pySigma's matching
 engine through the official `sigma match` command. No Splunk, Elastic or Microsoft tenant is
 required.
 
@@ -40,12 +40,12 @@ cases:
 
 All the files in `tests/` are validated against the rule set: a test file that references a
 missing rule, has no cases, uses an unknown expectation, or has malformed events fails
-`detkit validate`. `detkit validate` also requires each rule to have at least one positive and
-one negative case unless those checks are disabled in `detkit.yml`.
+`detops validate`. `detops validate` also requires each rule to have at least one positive and
+one negative case unless those checks are disabled in `detops.yml`.
 
 ## What the runner does
 
-For each case, `detkit test`:
+For each case, `detops test`:
 
 1. serialises the case's `events` as JSON Lines;
 2. runs `sigma match -e - -f jsonl -F jsonl` against **only** the rule in `rule`;
@@ -63,7 +63,7 @@ KQL syntax and not about your production field names.
 The runner intentionally does **not** apply the target pipeline during fixture tests. A pipeline
 changes field names for a target (for example `Image` to `process`); applying it here would test a
 different contract and would make the test language vendor-specific. Target pipelines are
-exercised by `detkit compile` and `detkit doctor`.
+exercised by `detops compile` and `detops doctor`.
 
 ## Good fixtures
 
@@ -91,35 +91,35 @@ exercised by `detkit compile` and `detkit doctor`.
 
 ```bash
 # Everything
-detkit test
+detops test
 
 # One rule path (glob or substring)
-detkit test --rule 'windows/process_creation/*powershell*'
+detops test --rule 'windows/process_creation/*powershell*'
 
 # One case-name substring
-detkit test --case 'encoded command'
+detops test --case 'encoded command'
 
 # Print every case, and produce JUnit for CI
-detkit test --verbose --junit build/test-results.xml
+detops test --verbose --junit build/test-results.xml
 ```
 
 `--json` prints the case results as JSON in addition to the normal summary. A failed test exits
 with code 1. A Sigma execution failure is reported as an `error` in JUnit and fails the run.
 
-The normal flow is to run `detkit test` directly after editing rules or fixtures:
+The normal flow is to run `detops test` directly after editing rules or fixtures:
 
 ```bash
-detkit validate
-detkit test --verbose
+detops validate
+detops test --verbose
 ```
 
-Use `--sigma` (or the `DETKIT_SIGMA` environment variable) when the Sigma executable is not on
+Use `--sigma` (or the `DETOPS_SIGMA` environment variable) when the Sigma executable is not on
 `PATH`. The executable must be from the primary toolchain that includes `sigma match`; the
 compatibility environment for Microsoft conversion does not need to run tests.
 
 ## Debugging a failing fixture
 
-Reproduce it outside `detkit` by writing the event(s) to a JSONL file and calling Sigma directly:
+Reproduce it outside `detops` by writing the event(s) to a JSONL file and calling Sigma directly:
 
 ```bash
 sigma match \
@@ -130,14 +130,14 @@ sigma match \
 ```
 
 Check the rule's log source in the rule file, then compare the event's field names and casing with
-the selection. `detkit test --verbose` shows which event record numbers matched. Common causes
+the selection. `detops test --verbose` shows which event record numbers matched. Common causes
 are a missing field, an extra negative clause, Windows backslash quoting in YAML, a YAML boolean
 mistake (quote `"NO"` and `"YES"`), or a test that is really exercising target-specific field
 mapping rather than rule logic.
 
 ## Current boundaries
 
-- `detkit` 0.1 validates and tests Sigma **detection** rules. Correlation rules (multi-event
+- `detops` 0.1 validates and tests Sigma **detection** rules. Correlation rules (multi-event
   windows, thresholds) are detected and rejected with an explicit validation error. Supporting
   them needs additional matcher and backend work.
 - Fixture tests use the matching engine, not a live SIEM. Query semantics can still differ on a

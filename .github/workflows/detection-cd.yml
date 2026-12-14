@@ -29,38 +29,43 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      DETKIT_SIGMA_MICROSOFT: .venv-microsoft/bin/sigma
+      DETOPS_SIGMA_MICROSOFT: .venv-microsoft/bin/sigma
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Install detkit and all target environments
-        uses: ./.github/actions/setup-detkit
+      - name: Install detops and all target environments
+        uses: ./.github/actions/setup-detops
 
       - name: Check Sigma binaries, backends and pipelines
-        run: detkit doctor
+        run: detops doctor
 
       - name: Enforce detection policy and test coverage
-        run: detkit validate
+        run: detops validate
 
       - name: Run all fixture tests through sigma match
-        run: detkit test --verbose --junit build/test-results.xml
+        run: detops test --verbose --junit build/test-results.xml
 
       - name: Compile every target and build native artifacts
-        run: detkit compile
+        run: detops compile
 
       - name: Lint the generated Splunk SPL with spl-lint
         run: spl-lint --no-config --fail-on warning build/compile/splunk/queries
 
+      - name: Run offline detection health checks
+        run: |
+          detops health
+          cat build/health/health.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build ATT&CK rule-coverage reports
         run: |
-          detkit coverage
+          detops coverage
           cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify Splunk and Elastic deployment plans (dry run)
         run: |
-          detkit deploy splunk --dry-run
-          detkit deploy elastic --dry-run
+          detops deploy splunk --dry-run
+          detops deploy elastic --dry-run
 
       - name: Upload deployment bundle
         uses: actions/upload-artifact@v4
@@ -85,8 +90,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install detkit
-        run: python -m pip install -e ./detkit
+      - name: Install detops
+        run: python -m pip install -e ./detops
       - name: Download the compiled bundle
         uses: actions/download-artifact@v4
         with:
@@ -101,9 +106,9 @@ jobs:
           SPLUNK_INSECURE: ${{ vars.SPLUNK_INSECURE }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            detkit deploy splunk --dry-run
+            detops deploy splunk --dry-run
           else
-            detkit deploy splunk
+            detops deploy splunk
           fi
 
   deploy-elastic:
@@ -121,8 +126,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install detkit
-        run: python -m pip install -e ./detkit
+      - name: Install detops
+        run: python -m pip install -e ./detops
       - name: Download the compiled bundle
         uses: actions/download-artifact@v4
         with:
@@ -136,9 +141,9 @@ jobs:
           KIBANA_INSECURE: ${{ vars.KIBANA_INSECURE }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            detkit deploy elastic --dry-run
+            detops deploy elastic --dry-run
           else
-            detkit deploy elastic
+            detops deploy elastic
           fi
 
   release:

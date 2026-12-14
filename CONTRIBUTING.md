@@ -2,7 +2,7 @@
 
 Thanks for improving detection engineering here. The repository accepts three kinds of change:
 Sigma detection content and fixtures, target pipelines/adapters, and improvements to the
-`detkit` control plane or the older Splunk tools.
+`detops` control plane or the older Splunk tools.
 
 ## Before you start
 
@@ -40,14 +40,14 @@ Sigma detection content and fixtures, target pipelines/adapters, and improvement
 6. Run:
 
    ```bash
-   detkit validate
-   detkit test --verbose
-   detkit compile
-   detkit coverage
+   detops validate
+   detops test --verbose
+   detops compile
+   detops coverage
    ```
 
    All targets must compile unless you add an explicit exclusion with a reason. For a mapping
-   change, run `detkit doctor` too.
+   change, run `detops doctor` too.
 
 7. Open a PR. Complete the checklist in the PR template and explain the detection rationale,
    false-positive reasoning and any target exclusions.
@@ -65,7 +65,7 @@ Sigma detection content and fixtures, target pipelines/adapters, and improvement
 ## Target and pipeline changes
 
 - A built-in pipeline name comes from an installed pySigma plugin. A local pipeline lives under
-  `pipelines/` and is referenced by path in `detkit.yml`.
+  `pipelines/` and is referenced by path in `detops.yml`.
 - Field mapping must be reviewed for the actual data model. Do not guess a field name; cite the
   data source schema or a real (sanitised) sample in the PR.
 - Index patterns and index/source conditions are environment-specific. Keep starter values
@@ -81,15 +81,15 @@ Sigma detection content and fixtures, target pipelines/adapters, and improvement
   Never exclude a rule merely because a conversion currently fails; fix the mapping or make the
   reason explicit and time-bound.
 
-- If you add a new backend to `requirements/`, pin it, run `detkit doctor`, compile the full pack
+- If you add a new backend to `requirements/`, pin it, run `detops doctor`, compile the full pack
   and leave a note about compatibility. Backends do not all support the same pySigma version.
 
-## `detkit` changes
+## `detops` changes
 
-`detkit` calls the Sigma CLI; it does not duplicate conversion logic. Keep that boundary.
+`detops` calls the Sigma CLI; it does not duplicate conversion logic. Keep that boundary.
 
 ```bash
-cd detkit
+cd detops
 python -m pip install -e ".[dev]"
 ruff check src tests
 ruff format --check src tests
@@ -123,7 +123,7 @@ backward-compatibility note.
 - [ ] Required metadata and attribution are present.
 - [ ] Positive and negative fixtures cover the behaviour, including filters/exclusions.
 - [ ] No sensitive data, real credentials or customer telemetry are included.
-- [ ] `detkit validate`, `detkit test` and `detkit compile` pass locally (or the equivalent
+- [ ] `detops validate`, `detops test` and `detops compile` pass locally (or the equivalent
       existing tool tests pass for non-detection changes).
 - [ ] Target exclusions, index placeholders and mapping changes are explained.
 - [ ] Documentation is updated when behaviour or workflow configuration changes.

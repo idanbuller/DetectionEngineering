@@ -10,7 +10,7 @@ than a collection of disconnected scripts.
 [![detection-daily](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-daily.yml/badge.svg)](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-daily.yml)
 
 The original Splunk-focused tool suite (`spl-lint`, `synthlog`, `spltest`, `detval`, `detsim`,
-`detcov`, `sigma2splunk`, `detections/`) is still here. The new layer (`detkit`, canonical Sigma
+`detcov`, `sigma2splunk`, `detections/`) is still here. The new layer (`detops`, canonical Sigma
 rules, vendor-neutral fixtures and multi-target CI/CD) makes the workflow usable across SIEMs
 and EDRs.
 
@@ -22,6 +22,8 @@ and EDRs.
 | Fixture tests via pySigma's `sigma match` | yes | yes | yes |
 | Multi-vendor compile: Splunk, Elastic, Microsoft Defender | yes | yes | yes |
 | `spl-lint` on the generated Splunk queries | yes | yes | yes |
+| Offline detection health checks (schema contracts, artifacts, tokens) | yes | yes | yes |
+| Live Splunk/Elastic health checks | — | optional, daily | — |
 | ATT&CK Navigator layer and Markdown coverage | yes | yes | yes |
 | SigmaHQ upstream drift report (by ID and date) | — | yes | — |
 | PR coverage comment and uploaded artifacts | yes | — | — |
@@ -35,22 +37,22 @@ environment. See [CI/CD](docs/ci-cd.md) for the full control flow.
 
 ## Quick start
 
-Install the two Sigma toolchains and `detkit` (Linux/macOS shown; on Windows use
+Install the two Sigma toolchains and `detops` (Linux/macOS shown; on Windows use
 `.venv\Scripts\` and `.venv-microsoft\Scripts\`):
 
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements/sigma-targets.txt -r requirements/test-tools.txt
-python -m pip install -e ./detkit -e ./spl-lint
+python -m pip install -e ./detops -e ./spl-lint
 
 # Compatibility environment for the Microsoft Kusto backend (see docs/targets.md).
 python -m venv .venv-microsoft
 .venv-microsoft/bin/python -m pip install -r requirements/sigma-microsoft-xdr.txt
-export DETKIT_SIGMA_MICROSOFT="$PWD/.venv-microsoft/bin/sigma"
+export DETOPS_SIGMA_MICROSOFT="$PWD/.venv-microsoft/bin/sigma"
 
-detkit doctor                  # check Sigma binaries, backends and pipelines
-detkit build                   # validate, fixture-test, compile, and report coverage
+detops doctor                  # check Sigma binaries, backends and pipelines
+detops build                   # validate, fixture-test, compile, and report coverage
 spl-lint --no-config --fail-on warning build/compile/splunk/queries
 ```
 
@@ -58,22 +60,33 @@ If you only want Splunk and Elastic, skip the compatibility environment and targ
 explicitly:
 
 ```bash
-detkit build --target splunk --target elastic
+detops build --target splunk --target elastic
 ```
 
 Useful individual commands:
 
 ```bash
-detkit validate
-detkit test --verbose
-detkit compile
-detkit coverage
-detkit deploy splunk --dry-run
+detops validate
+detops test --verbose
+detops compile
+detops coverage
+detops health
+detops deploy splunk --dry-run
 ```
 
-`detkit build` produces `build/compile/manifest.json`, native artifacts, query files, coverage
-reports and (with `--junit`) JUnit results. The flow is deliberately offline until you deploy:
-nothing in the check/test/compile path needs a SIEM tenant.
+With read-only vendor credentials, run the live health probes:
+
+```bash
+detops health --live --target splunk
+detops health --live --target elastic
+```
+
+`detops build` produces `build/compile/manifest.json`, native artifacts, query files, coverage
+reports, offline health reports and (with `--junit`) JUnit results. The flow is deliberately
+offline until you deploy: nothing in the check/test/compile path needs a SIEM tenant. Health
+checks can then be promoted from offline to live, including source volume, ingestion latency,
+required fields, future timestamps, event codes, volume trend and three-run schema drift. See
+[Detection health](docs/health.md).
 
 ## Why this is vendor neutral
 
@@ -82,11 +95,11 @@ nothing in the check/test/compile path needs a SIEM tenant.
 - **Tests are vendor neutral.** A fixture is an event object plus `expect: match` or
   `expect: no_match`. It is executed by pySigma's official matching engine, not by a
   vendor-specific query.
-- **Conversion is the ecosystem's.** `detkit` calls the official `sigma` CLI and installed
+- **Conversion is the ecosystem's.** `detops` calls the official `sigma` CLI and installed
   pySigma backends. Adding a backend is a plugin install plus a target definition, not a fork of
   a converter.
 - **Vendor differences stay in target configuration.** Field mappings, index overlays, schedules
-  and explicit exclusions live in `detkit.yml` and pipeline YAML.
+  and explicit exclusions live in `detops.yml` and pipeline YAML.
 - **No proprietary service is required.** A laptop, a Git repository and any CI runner that can
   execute shell commands are enough for the core loop.
 - **Exceptions are visible.** A rule that cannot be mapped to a target is listed under that
@@ -114,8 +127,8 @@ positive and negative fixtures:
 | Clipboard Access Via OSAScript | T1115, T1059.002 | medium | yes | yes | yes |
 
 The Elastic and Microsoft exclusions for the AWS rule are intentional and carry reasons in
-[`detkit.yml`](detkit.yml): a reviewed ECS AWS mapping and a Microsoft CloudTrail table mapping
-are not included. `detkit compile` and the coverage report show those exclusions rather than
+[`detops.yml`](detops.yml): a reviewed ECS AWS mapping and a Microsoft CloudTrail table mapping
+are not included. `detops compile` and the coverage report show those exclusions rather than
 silently emitting unmapped queries.
 
 Every rule is attributed in [`rules/NOTICE`](rules/NOTICE), keeps its original SigmaHQ `author`,
@@ -129,12 +142,14 @@ Every rule is attributed in [`rules/NOTICE`](rules/NOTICE), keeps its original S
 | [`rules/`](rules/) | Canonical Sigma rules (source of truth) |
 | [`tests/`](tests/) | Vendor-neutral `*.test.yml` fixtures with inline events |
 | [`pipelines/`](pipelines/) | Splunk CIM/index overlays and Elastic ECS mappings |
-| [`detkit.yml`](detkit.yml) | Policy, target definitions, schedules, exclusions |
-| [`detkit/`](detkit/) | Python control plane and its unit tests |
+| [`health/`](health/) | Health check catalog, source contracts, target field contracts |
+| [`detops.yml`](detops.yml) | Policy, target definitions, schedules, exclusions, health thresholds |
+| [`detops/`](detops/) | Python control plane and its unit tests |
 | [`requirements/`](requirements/) | Pinned Sigma toolchains and test tools |
 | [`.github/workflows/`](.github/workflows/) | PR gate, daily job, CD/release, package CI |
-| [`docs/`](docs/) | Architecture, testing, targets, deployment and operating model |
+| [`docs/`](docs/) | Architecture, testing, targets, deployment, health and operating model |
 | [`examples/end-to-end/`](examples/end-to-end/) | The original offline, narrated Splunk macOS walkthrough |
+| [`examples/live-validation/`](examples/live-validation/) | Disposable-Splunk harness that checks compiled queries against fixture events |
 | [`detections/`](detections/), `spl-lint/`, `spltest/`, ... | Existing Splunk-focused tool suite |
 
 Generated output lives in `build/` and is gitignored. At a glance:
@@ -147,22 +162,27 @@ build/compile/
 └── microsoft_defender/queries/*.kql    # Defender XDR query files
 build/coverage/attack-navigator.json    # ATT&CK Navigator layer
 build/coverage/coverage.md              # human-readable summary
+build/health/health.json                # offline/live health results
+build/health/health.md                  # health summary for humans and job summaries
+build/health/state.json                 # volume baselines + three-run schema drift state (live)
 ```
 
 ## CI/CD in one minute
 
 - **Pull request:** `.github/workflows/detection-gate.yml` installs all targets, runs
-  `detkit doctor`, `validate`, `test`, `compile`, `spl-lint`, `coverage`, uploads `build/`, and
-  updates one coverage comment on same-repository PRs. The workflow has no path filter so it can
-  be a reliable required status check.
+  `detops doctor`, `validate`, `test`, `compile`, `spl-lint`, offline health checks and
+  `coverage`, uploads `build/`, and updates one coverage comment on same-repository PRs. The
+  workflow has no path filter so it can be a reliable required status check.
 - **Daily:** `.github/workflows/detection-daily.yml` runs the same gate at 05:17 UTC and opens or
   updates an issue labelled `detection-daily-failure` on failure. A second job compares the eight
   curated rules with a fresh SigmaHQ clone and publishes an upstream-drift report without
-  blocking the build.
+  blocking the build. An optional `live-health` job, enabled by repository variable
+  `DETOPS_LIVE_HEALTH_ENABLED`, runs Splunk/Elastic health probes behind the `detection-health`
+  environment and keeps volume/schema state in the Actions cache.
 - **Delivery:** `.github/workflows/detection-cd.yml` builds and publishes a release bundle for
   `detection-v*` tags. Manual dispatch can deploy to Splunk and/or Elastic after the
   `detection-production` environment's protection rules pass. Dry-run is the default.
-- **Control plane:** `.github/workflows/detkit-package.yml` lints and unit-tests `detkit` on
+- **Control plane:** `.github/workflows/detops-package.yml` lints and unit-tests `detops` on
   Python 3.11–3.13.
 
 Configure the environment, secrets and branch protection as described in
@@ -201,12 +221,14 @@ For the new multi-vendor flow, start with [docs/targets.md](docs/targets.md) and
 - [Targets, pipelines and Sigma compatibility](docs/targets.md)
 - [CI/CD workflows and branch protection](docs/ci-cd.md)
 - [Deploying to Splunk and Elastic](docs/deploying.md)
+- [Detection health checks and the slide-derived catalog](docs/health.md)
+- [Live validation with disposable Splunk](examples/live-validation/README.md)
 - [Operating model, metrics and next ideas](docs/operating-model.md)
 - [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md)
 
 ## Contributing
 
-Add a rule and its fixtures, run `detkit validate && detkit test && detkit compile`, and open a
+Add a rule and its fixtures, run `detops validate && detops test && detops compile`, and open a
 pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule checklist and how to add a
 target or adapter. Report security issues privately as described in [SECURITY.md](SECURITY.md).
 

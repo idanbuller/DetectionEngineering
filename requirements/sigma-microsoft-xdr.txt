@@ -3,7 +3,7 @@
 # The pySigma-backend-kusto release line that works with sigma-cli 4.x / pySigma 2.x is not
 # published yet (checked 2026-12-14). sigma-cli 3.1.0 resolves pySigma 1.5.x, which the Kusto
 # backend accepts. Do not merge this file into sigma-targets.txt; install it into its own
-# virtualenv and point DETKIT_SIGMA_MICROSOFT at that environment's sigma executable.
+# virtualenv and point DETOPS_SIGMA_MICROSOFT at that environment's sigma executable.
 #
 # Remove this pin (and simplify the CI setup) when a Kusto backend compatible with
 # pysigma>=2.4 is available.
