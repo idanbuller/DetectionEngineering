@@ -121,7 +121,10 @@ GitHub secrets. It runs weekly and on demand and:
 
 The workflow uses the public Splunk image and Docker Hub. It is scheduled weekly rather than every
 day because pulling/starting Splunk is relatively heavy; the PR and daily gates still run the
-fast tests. If you mirror the image internally, point the workflow at that registry and pin the
+fast tests. Its first successful run (2026-12-14,
+[run 49393636064](https://github.com/idanbuller/DetectionEngineering/actions/runs/49393636064))
+indexed 27/27 fixtures, passed 8/8 compiled queries, reported 46 health checks (40 pass, 6
+informational), and created 8 then updated 8 saved searches. If you mirror the image internally, point the workflow at that registry and pin the
 digest for reproducibility. The local version of the same harness is documented in
 [examples/live-validation/README.md](../examples/live-validation/README.md).
 

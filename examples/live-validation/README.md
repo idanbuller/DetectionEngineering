@@ -117,6 +117,11 @@ Against Splunk Enterprise 10.6.2.5 in a disposable container on localhost:
 - the live run exposed a real bug in the Splunk update path (sending `name` to the item endpoint
   caused HTTP 409); it was fixed and covered by a unit test.
 
+The GitHub-hosted run on the same date
+([run 49393636064](https://github.com/idanbuller/DetectionEngineering/actions/runs/49393636064))
+repeated the result: 27/27 fixtures indexed, 8/8 queries passed, 46 checks with 40 pass and 6
+informational, and 8 created followed by 8 updated.
+
 This local flow is automated as a weekly/manual GitHub workflow,
 [`.github/workflows/detection-live-splunk.yml`](../../.github/workflows/detection-live-splunk.yml).
 It starts a disposable Splunk on the runner with a generated password, runs the harness, live
