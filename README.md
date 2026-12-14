@@ -24,6 +24,7 @@ and EDRs.
 | `spl-lint` on the generated Splunk queries | yes | yes | yes |
 | Offline detection health checks (schema contracts, artifacts, tokens) | yes | yes | yes |
 | Live Splunk/Elastic health checks | — | optional, daily | — |
+| Live Splunk lab: real queries, health and deploy adapter | — | weekly (self-contained) | — |
 | ATT&CK Navigator layer and Markdown coverage | yes | yes | yes |
 | SigmaHQ upstream drift report (by ID and date) | — | yes | — |
 | PR coverage comment and uploaded artifacts | yes | — | — |
@@ -182,6 +183,10 @@ build/health/state.json                 # volume baselines + three-run schema dr
 - **Delivery:** `.github/workflows/detection-cd.yml` builds and publishes a release bundle for
   `detection-v*` tags. Manual dispatch can deploy to Splunk and/or Elastic after the
   `detection-production` environment's protection rules pass. Dry-run is the default.
+- **Live lab:** `.github/workflows/detection-live-splunk.yml` starts a disposable Splunk in the
+  runner with generated credentials, sends the fixtures through HEC, runs every compiled Splunk
+  query, runs live health checks, and exercises create/update deployment. No vendor secrets are
+  required. It runs weekly and on demand.
 - **Control plane:** `.github/workflows/detops-package.yml` lints and unit-tests `detops` on
   Python 3.11–3.13.
 

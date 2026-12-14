@@ -1,0 +1,117 @@
+name: detection-live-splunk
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly end-to-end lab check: real Splunk, real ingestion, real queries.
+    - cron: "43 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detection-live-splunk
+  cancel-in-progress: false
+
+jobs:
+  live-splunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SPLUNK_URL: https://127.0.0.1:18089
+      SPLUNK_APP: search
+      SPLUNK_OWNER: nobody
+      SPLUNK_INSECURE: "true"
+      SPLUNK_INDEX: security
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements/sigma-targets.txt
+            detops/pyproject.toml
+
+      - name: Install detops and the Splunk/Elastic Sigma toolchain
+        run: |
+          python -m pip install -r requirements/sigma-targets.txt
+          python -m pip install -e ./detops
+
+      - name: Compile Splunk and Elastic targets
+        run: detops compile --target splunk --target elastic
+
+      - name: Start disposable Splunk
+        run: |
+          password="$(openssl rand -hex 16)Aa1!"
+          echo "::add-mask::$password"
+          echo "SPLUNK_USERNAME=admin" >> "$GITHUB_ENV"
+          echo "SPLUNK_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name detops-splunk-live \
+            -p 127.0.0.1:18001:8000 \
+            -p 127.0.0.1:18089:8089 \
+            -p 127.0.0.1:18088:8088 \
+            -e SPLUNK_START_ARGS=--accept-license \
+            -e SPLUNK_GENERAL_TERMS=--accept-sgt-current-at-splunk-com \
+            -e SPLUNK_ROLE=splunk_standalone \
+            -e "SPLUNK_PASSWORD=$password" \
+            splunk/splunk:10.6.2.5
+          for attempt in $(seq 1 90); do
+            code="$(curl -ks -o /dev/null -w '%{http_code}' -u "admin:$password" https://127.0.0.1:18089/services/server/info || true)"
+            if [ "$code" = "200" ]; then
+              echo "Splunk management API is ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          docker logs --tail 120 detops-splunk-live
+          exit 1
+
+      - name: Validate compiled rules against real Splunk (fixtures via HEC)
+        run: |
+          mkdir -p build/live
+          python examples/live-validation/run_splunk.py --create-index --timeout 300 \
+            | tee build/live/query-validation.log
+
+      - name: Run live Splunk health checks
+        run: |
+          detops health --live --target splunk \
+            --state build/health-live/state.json \
+            --out-dir build/health-live | tee build/live/health.log
+          cat build/health-live/health.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create disposable Splunk API token
+        run: |
+          response="$(curl -ks -u "admin:$SPLUNK_PASSWORD" -X POST \
+            'https://127.0.0.1:18089/services/authorization/tokens?output_mode=json' \
+            -d name=admin -d audience=detops-ci-live)"
+          token="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["entry"][0]["content"]["token"])')"
+          echo "::add-mask::$token"
+          echo "SPLUNK_TOKEN=$token" >> "$GITHUB_ENV"
+
+      - name: Exercise deployment adapter (dry-run, create, idempotent update)
+        run: |
+          mkdir -p build/live
+          detops deploy splunk --dry-run | tee build/live/deploy-dry-run.log
+          detops deploy splunk | tee build/live/deploy-first.log
+          grep -Eq 'Result: [1-9][0-9]* created, 0 updated, 0 failed' build/live/deploy-first.log
+          detops deploy splunk | tee build/live/deploy-second.log
+          grep -Eq 'Result: 0 created, [1-9][0-9]* updated, 0 failed' build/live/deploy-second.log
+
+      - name: Upload live Splunk evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: detection-live-splunk-${{ github.run_id }}
+          path: |
+            build/live/
+            build/health-live/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Stop disposable Splunk
+        if: always()
+        run: docker rm -f detops-splunk-live || true
