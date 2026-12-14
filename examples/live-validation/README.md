@@ -115,6 +115,12 @@ Against Splunk Enterprise 10.6.2.5 in a disposable container on localhost:
 - the live run exposed a real bug in the Splunk update path (sending `name` to the item endpoint
   caused HTTP 409); it was fixed and covered by a unit test.
 
+This local flow is automated as a weekly/manual GitHub workflow,
+[`.github/workflows/detection-live-splunk.yml`](../../.github/workflows/detection-live-splunk.yml).
+It starts a disposable Splunk on the runner with a generated password, runs the harness, live
+health, and create/update deployment checks, uploads the evidence, and removes the container. It
+needs no repository secrets.
+
 The Elastic adapter has not been live-tested against a real Kibana in this repository; its health
 and import paths are unit-tested with mocked HTTP and dry-run validated. See
 [`docs/health.md`](../../docs/health.md).

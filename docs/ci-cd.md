@@ -1,8 +1,8 @@
 # CI/CD for detections
 
-The repository ships four new workflows that form a complete Detection-as-Code loop: a
-pull-request gate, a daily health job, package CI, and a manually controlled deployment/release
-workflow. The older tool-specific workflows remain.
+The repository ships five workflows that form a complete Detection-as-Code loop: a pull-request
+gate, a daily health job, package CI, a manually controlled deployment/release workflow, and a
+self-contained live Splunk lab. The older tool-specific workflows remain.
 
 | Workflow | File | Trigger | Purpose |
 |---|---|---|---|
@@ -10,6 +10,7 @@ workflow. The older tool-specific workflows remain.
 | `detection-daily` | [detection-daily.yml](../.github/workflows/detection-daily.yml) | daily at 05:17 UTC, manual | Same full build every day, a SigmaHQ upstream-drift report, optional live health checks, plus opening/updating failure issues |
 | `detops-package` | [detops-package.yml](../.github/workflows/detops-package.yml) | changes to `detops/**` or `requirements/**` | Lint, format-check and unit-test the control plane on Python 3.11–3.13 |
 | `detection-cd` | [detection-cd.yml](../.github/workflows/detection-cd.yml) | manual, or tag push `detection-v*` | Build release bundle, publish a GitHub Release for tags, deploy to Splunk/Elastic when manually requested |
+| `detection-live-splunk` | [detection-live-splunk.yml](../.github/workflows/detection-live-splunk.yml) | weekly (Monday 06:43 UTC), manual | Start disposable Splunk with generated credentials, validate queries, live health and deployment end to end; no vendor secrets |
 | existing tool CI | [spl-lint.yml](../.github/workflows/spl-lint.yml), [spltest.yml](../.github/workflows/spltest.yml), ... | path-filtered | Continue to test the original Splunk tool suite |
 
 The gate deliberately has **no path filter**. If it had one, a docs-only pull request would leave
@@ -101,6 +102,28 @@ For attack-driven canary validation use the existing Splunk tools (`detval` runs
 Team test and verifies telemetry; `spltest` runs unit tests against a live Splunk) from a canary
 runner with separate credentials and approvals. Do not add production secrets to the PR or daily
 gate.
+
+### Live Splunk lab workflow
+
+`detection-live-splunk` is a separate, self-contained integration workflow that needs **no**
+GitHub secrets. It runs weekly and on demand and:
+
+1. installs `detops` and the Splunk/Elastic Sigma toolchain and compiles those two targets;
+2. starts `splunk/splunk:10.6.2.5` on the runner with a random password generated for that run,
+   and waits for the management API;
+3. sends the fixture events through HEC with `examples/live-validation/run_splunk.py` and checks
+   every compiled Splunk query against its positive and negative cases;
+4. runs `detops health --live --target splunk` on the same real data;
+5. creates a short-lived Splunk API token and exercises the deployment adapter: dry-run, create,
+   then an idempotent second run that must update and create nothing;
+6. uploads the query-validation, health and deployment logs as artifacts, and removes the
+   disposable container even on failure.
+
+The workflow uses the public Splunk image and Docker Hub. It is scheduled weekly rather than every
+day because pulling/starting Splunk is relatively heavy; the PR and daily gates still run the
+fast tests. If you mirror the image internally, point the workflow at that registry and pin the
+digest for reproducibility. The local version of the same harness is documented in
+[examples/live-validation/README.md](../examples/live-validation/README.md).
 
 ## Continuous delivery
 

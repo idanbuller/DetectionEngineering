@@ -93,7 +93,7 @@ live validation store when you need proof rather than presence.
 |---|---|
 | Every PR | Policy, fixtures, compile, offline health, coverage, artifacts |
 | Daily | Full scheduled build; failure issue; SigmaHQ upstream-drift report; optional live Splunk/Elastic health checks with volume/schema state |
-| Weekly/monthly | Canary validation (detval/spltest or equivalents) and health catalog expansion in the environment you own |
+| Weekly/monthly | Self-contained Splunk live lab in CI; canary validation (detval/spltest or equivalents) and health catalog expansion in the environment you own |
 | Weekly | Review new/changed SigmaHQ rules and upstream advisories; groom exclusions and false-positive issues |
 | Monthly | Run validation against canaries for high-value techniques; review detection ownership and lifecycle; rotate deployment credentials |
 | Quarterly | Threat-informed review of ATT&CK coverage gaps; prune stale rules; test rollback and break-glass process |

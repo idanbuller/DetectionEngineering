@@ -227,7 +227,9 @@ The harness translates fixture events with the Splunk field-mapping pipeline, se
 HEC, waits for indexing, executes each compiled Splunk query against only that rule's fixture
 events, and checks the positive/negative expectations. See
 [`examples/live-validation/README.md`](../examples/live-validation/README.md) for the disposable
-container commands.
+container commands. The same flow is automated weekly in the
+[`detection-live-splunk` workflow](../.github/workflows/detection-live-splunk.yml), with generated
+per-run credentials, no repository secrets, and a disposable Splunk container on the runner.
 
 On 2026-12-14 the starter was verified against a disposable Splunk 10.6.2.5 container on
 localhost:
