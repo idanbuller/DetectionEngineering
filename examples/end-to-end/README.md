@@ -1,5 +1,9 @@
 # End-to-end example: catching a macOS AppleScript payload
 
+> For the multi-vendor, Sigma-first workflow with portable fixture tests and CI/CD, start with the
+> [repository README](../../README.md), the [curated rule pack](../../rules/) and
+> [docs/targets.md](../../docs/targets.md). This walkthrough remains the deep, Splunk-focused demo.
+
 This walks one detection through all six tools, on a macOS technique:
 **osascript (AppleScript) spawning a shell that curls down a payload** —
 [T1059.002](https://attack.mitre.org/techniques/T1059/002/). The tricky part is a benign

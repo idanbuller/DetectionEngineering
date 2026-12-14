@@ -1,0 +1,33 @@
+# ECS mappings for Unix process telemetry. The official ecs_windows pipeline covers Windows;
+# this pipeline fills the gap for Linux and macOS rules in the starter pack.
+name: detkit ECS Unix field mappings
+priority: 50
+allowed_backends:
+  - eql
+  - esql
+  - lucene
+transformations:
+  - id: map_linux_process_fields
+    type: field_name_mapping
+    mapping:
+      Image: process.executable
+      ParentImage: process.parent.executable
+      CommandLine: process.command_line
+      ParentCommandLine: process.parent.command_line
+      User: user.name
+    rule_conditions:
+      - type: logsource
+        product: linux
+        category: process_creation
+  - id: map_macos_process_fields
+    type: field_name_mapping
+    mapping:
+      Image: process.executable
+      ParentImage: process.parent.executable
+      CommandLine: process.command_line
+      ParentCommandLine: process.parent.command_line
+      User: user.name
+    rule_conditions:
+      - type: logsource
+        product: macos
+        category: process_creation

@@ -1,0 +1,106 @@
+name: detection-gate
+
+on:
+  # No path filters: this workflow is designed to be a required status check. Path-filtered
+  # required checks leave pull requests waiting forever when only docs/tools change.
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: detection-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DETKIT_SIGMA_MICROSOFT: .venv-microsoft/bin/sigma
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install detkit and all target environments
+        uses: ./.github/actions/setup-detkit
+
+      - name: Check Sigma binaries, backends and pipelines
+        run: detkit doctor
+
+      - name: Enforce detection policy and test coverage
+        run: detkit validate
+
+      - name: Run all fixture tests through sigma match
+        run: detkit test --verbose --junit build/test-results.xml
+
+      - name: Compile every target and build native artifacts
+        run: detkit compile
+
+      - name: Lint the generated Splunk SPL with spl-lint
+        run: spl-lint --no-config --fail-on warning build/compile/splunk/queries
+
+      - name: Build ATT&CK rule-coverage reports
+        run: |
+          detkit coverage
+          cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Splunk and Elastic deployment plans (dry run)
+        run: |
+          detkit deploy splunk --dry-run
+          detkit deploy elastic --dry-run
+
+      - name: Upload compiled artifacts, test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: detection-build
+          path: build/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish a coverage summary comment on the pull request
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          hashFiles('build/coverage/coverage.md') != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- detkit-coverage -->';
+            const report = fs.readFileSync('build/coverage/coverage.md', 'utf8');
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              report,
+              '',
+              `[Open the workflow run and artifacts](${runUrl})`,
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

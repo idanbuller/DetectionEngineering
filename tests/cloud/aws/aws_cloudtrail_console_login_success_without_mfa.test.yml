@@ -1,0 +1,45 @@
+rule: cloud/aws/aws_cloudtrail_console_login_success_without_mfa.yml
+description: >
+  A successful AWS console login without MFA is a high-signal identity risk. Logins with MFA and
+  failed login attempts are not matches.
+cases:
+  - name: successful console login without MFA
+    expect: match
+    events:
+      - eventVersion: '1.08'
+        eventSource: signin.amazonaws.com
+        eventName: ConsoleLogin
+        awsRegion: us-east-1
+        sourceIPAddress: 198.51.100.44
+        userIdentity:
+          type: IAMUser
+          accountId: '111122223333'
+          userName: deployment-bot
+        additionalEventData:
+          MFAUsed: 'NO'
+        responseElements:
+          ConsoleLogin: Success
+  - name: successful console login with MFA
+    expect: no_match
+    events:
+      - eventVersion: '1.08'
+        eventSource: signin.amazonaws.com
+        eventName: ConsoleLogin
+        awsRegion: us-east-1
+        sourceIPAddress: 198.51.100.44
+        additionalEventData:
+          MFAUsed: 'YES'
+        responseElements:
+          ConsoleLogin: Success
+  - name: failed console login without MFA
+    expect: no_match
+    events:
+      - eventVersion: '1.08'
+        eventSource: signin.amazonaws.com
+        eventName: ConsoleLogin
+        awsRegion: us-east-1
+        sourceIPAddress: 198.51.100.44
+        additionalEventData:
+          MFAUsed: 'NO'
+        responseElements:
+          ConsoleLogin: Failure

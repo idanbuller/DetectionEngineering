@@ -1,0 +1,5 @@
+# Sigma-to-query toolchain used for PR tests and for the Splunk + Elastic targets.
+# Keep these versions aligned: the Sigma CLI, pySigma and both backends must agree.
+sigma-cli==4.2.0
+pysigma-backend-splunk==3.2.0
+pysigma-backend-elasticsearch==2.2.1

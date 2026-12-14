@@ -1,0 +1,176 @@
+name: detection-cd
+
+on:
+  push:
+    tags:
+      - "detection-v*"
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Targets to deploy: splunk, elastic (space/comma separated). Empty = build only."
+        required: false
+        default: ""
+      dry_run:
+        description: "Plan deployment without calling Splunk or Kibana APIs"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: detection-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DETKIT_SIGMA_MICROSOFT: .venv-microsoft/bin/sigma
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install detkit and all target environments
+        uses: ./.github/actions/setup-detkit
+
+      - name: Check Sigma binaries, backends and pipelines
+        run: detkit doctor
+
+      - name: Enforce detection policy and test coverage
+        run: detkit validate
+
+      - name: Run all fixture tests through sigma match
+        run: detkit test --verbose --junit build/test-results.xml
+
+      - name: Compile every target and build native artifacts
+        run: detkit compile
+
+      - name: Lint the generated Splunk SPL with spl-lint
+        run: spl-lint --no-config --fail-on warning build/compile/splunk/queries
+
+      - name: Build ATT&CK rule-coverage reports
+        run: |
+          detkit coverage
+          cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Splunk and Elastic deployment plans (dry run)
+        run: |
+          detkit deploy splunk --dry-run
+          detkit deploy elastic --dry-run
+
+      - name: Upload deployment bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: detection-build
+          path: build/
+          if-no-files-found: error
+          retention-days: 30
+
+  deploy-splunk:
+    name: Deploy to Splunk (manual, protected environment)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      contains(inputs.targets, 'splunk')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: detection-production
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install detkit
+        run: python -m pip install -e ./detkit
+      - name: Download the compiled bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: detection-build
+          path: build
+      - name: Deploy saved searches
+        env:
+          SPLUNK_URL: ${{ secrets.SPLUNK_URL }}
+          SPLUNK_TOKEN: ${{ secrets.SPLUNK_TOKEN }}
+          SPLUNK_APP: ${{ vars.SPLUNK_APP }}
+          SPLUNK_OWNER: ${{ vars.SPLUNK_OWNER }}
+          SPLUNK_INSECURE: ${{ vars.SPLUNK_INSECURE }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            detkit deploy splunk --dry-run
+          else
+            detkit deploy splunk
+          fi
+
+  deploy-elastic:
+    name: Deploy to Elastic (manual, protected environment)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      contains(inputs.targets, 'elastic')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: detection-production
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install detkit
+        run: python -m pip install -e ./detkit
+      - name: Download the compiled bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: detection-build
+          path: build
+      - name: Deploy detection rules
+        env:
+          KIBANA_URL: ${{ secrets.KIBANA_URL }}
+          KIBANA_API_KEY: ${{ secrets.KIBANA_API_KEY }}
+          KIBANA_SPACE: ${{ vars.KIBANA_SPACE }}
+          KIBANA_INSECURE: ${{ vars.KIBANA_INSECURE }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            detkit deploy elastic --dry-run
+          else
+            detkit deploy elastic
+          fi
+
+  release:
+    name: Publish release bundle
+    if: startsWith(github.ref, 'refs/tags/detection-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download the compiled bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: detection-build
+          path: build
+      - name: Package the release
+        run: |
+          tar -czf detection-bundle.tar.gz -C build .
+          sha256sum detection-bundle.tar.gz > detection-bundle.tar.gz.sha256
+          ls -lh detection-bundle.tar.gz
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" \
+              detection-bundle.tar.gz detection-bundle.tar.gz.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              detection-bundle.tar.gz detection-bundle.tar.gz.sha256 \
+              --title "Detection release ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

@@ -1,0 +1,18 @@
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+  - repo: local
+    hooks:
+      - id: detkit-validate
+        name: Validate Sigma detection policy
+        entry: detkit validate
+        language: system
+        pass_filenames: false
+        files: '^(rules|tests|pipelines|detkit\.yml|detkit)/'
+      - id: detkit-test
+        name: Run Sigma fixture tests
+        entry: detkit test
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+        files: '^(rules|tests|pipelines|detkit\.yml|detkit)/'

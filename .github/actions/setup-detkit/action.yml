@@ -1,0 +1,47 @@
+name: Setup detkit
+description: >-
+  Install Python, detkit, the primary Sigma toolchain (Splunk + Elastic), and optionally the
+  compatibility-pinned Microsoft Defender/Kusto environment.
+
+inputs:
+  python-version:
+    description: Python version to use
+    required: false
+    default: "3.12"
+  install-microsoft:
+    description: Install the compatibility-pinned Kusto Sigma environment
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: |
+          requirements/sigma-targets.txt
+          requirements/sigma-microsoft-xdr.txt
+          detkit/pyproject.toml
+
+    - name: Install detkit and the primary Sigma toolchain
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install -r requirements/sigma-targets.txt
+        python -m pip install -e ./detkit -e ./spl-lint
+
+    - name: Install the Microsoft Defender XDR compatibility environment
+      if: inputs.install-microsoft == 'true'
+      shell: bash
+      run: |
+        python -m venv .venv-microsoft
+        if [ -x .venv-microsoft/bin/python ]; then
+          MICROSOFT_PYTHON=.venv-microsoft/bin/python
+        else
+          MICROSOFT_PYTHON=.venv-microsoft/Scripts/python.exe
+        fi
+        "$MICROSOFT_PYTHON" -m pip install --upgrade pip
+        "$MICROSOFT_PYTHON" -m pip install -r requirements/sigma-microsoft-xdr.txt

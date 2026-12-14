@@ -1,0 +1,23 @@
+rule: windows/process_creation/proc_creation_win_office_susp_child_processes.yml
+description: >
+  Office documents spawning PowerShell are a common phishing chain. The same PowerShell child
+  started by explorer.exe is ordinary user activity.
+cases:
+  - name: Word spawns PowerShell
+    expect: match
+    events:
+      - ParentImage: 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE'
+        Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgA'
+  - name: Explorer spawns PowerShell
+    expect: no_match
+    events:
+      - ParentImage: 'C:\Windows\explorer.exe'
+        Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe -NoProfile'
+  - name: Word spawns Notepad
+    expect: no_match
+    events:
+      - ParentImage: 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE'
+        Image: 'C:\Windows\System32\notepad.exe'
+        CommandLine: 'notepad.exe'

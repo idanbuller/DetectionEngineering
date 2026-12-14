@@ -1,0 +1,132 @@
+name: detection-daily
+
+on:
+  schedule:
+    # 05:17 UTC every day. Avoid the top of the hour where possible.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: detection-daily
+  cancel-in-progress: false
+
+jobs:
+  upstream-drift:
+    name: Compare curated rules with SigmaHQ
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: detkit/pyproject.toml
+
+      - name: Install detkit
+        run: python -m pip install -e ./detkit
+
+      - name: Clone SigmaHQ
+        run: git clone --depth 1 --quiet https://github.com/SigmaHQ/sigma.git "$RUNNER_TEMP/sigma-upstream"
+
+      - name: Compare curated rules with upstream
+        run: |
+          detkit upstream \
+            --upstream "$RUNNER_TEMP/sigma-upstream/rules" \
+            --out-dir build/upstream
+          cat build/upstream/upstream-drift.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the upstream drift report
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-drift-${{ github.run_id }}
+          path: build/upstream/
+          if-no-files-found: error
+          retention-days: 30
+
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DETKIT_SIGMA_MICROSOFT: .venv-microsoft/bin/sigma
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install detkit and all target environments
+        uses: ./.github/actions/setup-detkit
+
+      - name: Check Sigma binaries, backends and pipelines
+        run: detkit doctor
+
+      - name: Enforce detection policy and test coverage
+        run: detkit validate
+
+      - name: Run all fixture tests through sigma match
+        run: detkit test --verbose --junit build/test-results.xml
+
+      - name: Compile every target and build native artifacts
+        run: detkit compile
+
+      - name: Lint the generated Splunk SPL with spl-lint
+        run: spl-lint --no-config --fail-on warning build/compile/splunk/queries
+
+      - name: Build ATT&CK rule-coverage reports
+        run: |
+          detkit coverage
+          cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Splunk and Elastic deployment plans (dry run)
+        run: |
+          detkit deploy splunk --dry-run
+          detkit deploy elastic --dry-run
+
+      - name: Upload compiled artifacts, test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: detection-daily-build-${{ github.run_id }}
+          path: build/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Open or update a daily-failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create detection-daily-failure \
+            --color B60205 \
+            --description "Scheduled daily detection checks are failing" \
+            --force >/dev/null 2>&1 || true
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          body=$(cat <<EOF
+          The scheduled detection build failed. Review the failed step and the uploaded artifacts.
+
+          - Workflow run: ${run_url}
+          - Commit: ${GITHUB_SHA}
+          - Trigger: ${GITHUB_EVENT_NAME}
+
+          This issue is updated in place on subsequent failures. Close it once the build is green.
+          EOF
+          )
+          existing=$(gh issue list --state open --label detection-daily-failure --limit 1 --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create \
+              --title "Daily detection checks are failing" \
+              --body "$body" \
+              --label detection-daily-failure
+          fi

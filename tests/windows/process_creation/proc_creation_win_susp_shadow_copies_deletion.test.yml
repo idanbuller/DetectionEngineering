@@ -1,0 +1,25 @@
+rule: windows/process_creation/proc_creation_win_susp_shadow_copies_deletion.yml
+description: >
+  Ransomware deletes shadow copies to prevent recovery. Both vssadmin and wbadmin variants are
+  covered; listing shadows or querying via PowerShell is not.
+cases:
+  - name: vssadmin deletes all shadow copies
+    expect: match
+    events:
+      - Image: 'C:\Windows\System32\vssadmin.exe'
+        CommandLine: 'vssadmin.exe delete shadows /all /quiet'
+  - name: wbadmin deletes the backup catalog
+    expect: match
+    events:
+      - Image: 'C:\Windows\System32\wbadmin.exe'
+        CommandLine: 'wbadmin.exe delete catalog -quiet'
+  - name: vssadmin lists shadow copies
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\vssadmin.exe'
+        CommandLine: 'vssadmin.exe list shadows'
+  - name: PowerShell inventories shadow copies
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe Get-WmiObject Win32_ShadowCopy | Format-Table'

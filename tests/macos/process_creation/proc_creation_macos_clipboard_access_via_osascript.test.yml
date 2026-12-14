@@ -1,0 +1,23 @@
+rule: macos/process_creation/proc_creation_macos_clipboard_access_via_osascript.yml
+description: >
+  osascript reading the clipboard is a collection primitive. The rule excludes OpenCode's
+  known clipboard integration, and ordinary dialogs do not match.
+cases:
+  - name: AppleScript reads clipboard info
+    expect: match
+    events:
+      - Image: /usr/bin/osascript
+        ParentImage: /bin/zsh
+        CommandLine: "osascript -e 'clipboard info'"
+  - name: AppleScript shows a dialog
+    expect: no_match
+    events:
+      - Image: /usr/bin/osascript
+        ParentImage: /bin/zsh
+        CommandLine: "osascript -e 'display dialog \"hello\"'"
+  - name: OpenCode clipboard integration is excluded
+    expect: no_match
+    events:
+      - Image: /usr/bin/osascript
+        ParentImage: /Applications/OpenCode.app/Contents/MacOS/opencode
+        CommandLine: "osascript -e 'set imageData to the clipboard' -e 'set fileRef to open for access \"/tmp/opencode-clipboard.png\"'"

@@ -1,0 +1,20 @@
+# Environment mapping for Splunk: Sigma/Sysmon field names -> this starter's CIM-ish names.
+# Apply after the official splunk_windows pipeline (priority 20). Adjust the right-hand side
+# to match fields your searches actually use before deploying.
+name: detkit Splunk field mappings
+priority: 50
+allowed_backends:
+  - splunk
+transformations:
+  - id: map_cim_fields
+    type: field_name_mapping
+    mapping:
+      Image: process
+      ParentImage: parent_process
+      OriginalFileName: process_name
+      CommandLine: cmdline
+      ParentCommandLine: parent_cmdline
+      User: user
+      TargetObject: registry_path
+      Details: registry_value
+      QueryName: query

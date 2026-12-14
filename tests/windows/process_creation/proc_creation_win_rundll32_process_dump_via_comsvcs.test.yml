@@ -1,0 +1,26 @@
+rule: windows/process_creation/proc_creation_win_rundll32_process_dump_via_comsvcs.yml
+description: >
+  LSASS memory is dumped through comsvcs.dll. The rule keys on the combination of the
+  rundll32 host, comsvcs, a mini-dump indicator and the "full" dump argument.
+cases:
+  - name: comsvcs MiniDump of LSASS with full memory
+    expect: match
+    events:
+      - Image: 'C:\Windows\System32\rundll32.exe'
+        CommandLine: 'rundll32.exe C:\Windows\System32\comsvcs.dll, MiniDump 624 C:\Windows\Temp\lsass.dmp full'
+        User: 'CONTOSO\j.doe'
+  - name: benign rundll32 DLL registration
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\rundll32.exe'
+        CommandLine: 'rundll32.exe C:\Windows\System32\comsvcs.dll,DllRegisterServer'
+  - name: comsvcs MiniDump without the full argument
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\rundll32.exe'
+        CommandLine: 'rundll32.exe C:\Windows\System32\comsvcs.dll, MiniDump 624 C:\Windows\Temp\out.dmp'
+  - name: unrelated process inventory
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe Get-Process lsass | Select-Object Id,ProcessName'

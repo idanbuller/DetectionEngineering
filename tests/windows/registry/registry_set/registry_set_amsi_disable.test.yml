@@ -1,0 +1,23 @@
+rule: windows/registry/registry_set/registry_set_amsi_disable.yml
+description: >
+  Setting AmsiEnable to zero disables the Windows Antimalware Scan Interface for the user.
+  The same key set to one, or a similarly named key, is benign.
+cases:
+  - name: AmsiEnable set to zero
+    expect: match
+    events:
+      - EventType: SetValue
+        TargetObject: 'HKLM\Software\Microsoft\Windows Script\Settings\AmsiEnable'
+        Details: 'DWORD (0x00000000)'
+  - name: AmsiEnable set to one
+    expect: no_match
+    events:
+      - EventType: SetValue
+        TargetObject: 'HKLM\Software\Microsoft\Windows Script\Settings\AmsiEnable'
+        Details: 'DWORD (0x00000001)'
+  - name: similarly named key set to zero
+    expect: no_match
+    events:
+      - EventType: SetValue
+        TargetObject: 'HKLM\Software\Microsoft\Windows Script\Settings\AmsiEnableBackup'
+        Details: 'DWORD (0x00000000)'

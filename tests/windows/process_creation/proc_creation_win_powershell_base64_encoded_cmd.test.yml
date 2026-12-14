@@ -1,0 +1,21 @@
+rule: windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+description: >
+  Encoded PowerShell is suspicious when the command line carries an encoded-command switch and
+  known base64 prefixes. Normal script invocation and the rule's RemoteSigned exclusion must not
+  fire.
+cases:
+  - name: encoded command with a known base64 prefix
+    expect: match
+    events:
+      - Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe -NoProfile -EncodedCommand SQBFAFgA ZQBjAGgAbwAgACIASABpACIA'
+  - name: normal script invocation
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\scripts\daily.ps1'
+  - name: encoded command explicitly allowed with RemoteSigned
+    expect: no_match
+    events:
+      - Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        CommandLine: 'powershell.exe -ExecutionPolicy RemoteSigned -EncodedCommand SQBFAFgA ZQBjAGgAbwAgACIASABpACIA'
