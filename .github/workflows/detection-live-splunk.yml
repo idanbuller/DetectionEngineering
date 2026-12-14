@@ -64,16 +64,35 @@ jobs:
             -e "SPLUNK_PASSWORD=$password" \
             -e "SPLUNK_HEC_TOKEN=$hec_token" \
             splunk/splunk:10.6.2.5
+          management_ready=false
           for attempt in $(seq 1 90); do
             code="$(curl -ks -o /dev/null -w '%{http_code}' -u "admin:$password" https://127.0.0.1:18089/services/server/info || true)"
             if [ "$code" = "200" ]; then
-              echo "Splunk management API is ready"
-              exit 0
+              management_ready=true
+              break
             fi
             sleep 5
           done
-          docker logs --tail 120 detops-splunk-live
-          exit 1
+          if [ "$management_ready" != "true" ]; then
+            echo "Splunk management API did not become ready"
+            docker logs --tail 120 detops-splunk-live
+            exit 1
+          fi
+          hec_ready=false
+          for attempt in $(seq 1 90); do
+            code="$(curl -ks -o /dev/null -w '%{http_code}' -H "Authorization: Splunk $hec_token" https://127.0.0.1:18088/services/collector/health || true)"
+            if [ "$code" = "200" ]; then
+              hec_ready=true
+              break
+            fi
+            sleep 5
+          done
+          if [ "$hec_ready" != "true" ]; then
+            echo "Splunk HEC did not become ready"
+            docker logs --tail 120 detops-splunk-live
+            exit 1
+          fi
+          echo "Splunk management API and HEC are ready"
 
       - name: Validate compiled rules against real Splunk (fixtures via HEC)
         run: |
