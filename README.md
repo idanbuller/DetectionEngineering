@@ -8,6 +8,7 @@ than a collection of disconnected scripts.
 
 [![detection-gate](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-gate.yml/badge.svg)](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-gate.yml)
 [![detection-daily](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-daily.yml/badge.svg)](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-daily.yml)
+[![detection-live-splunk](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-live-splunk.yml/badge.svg)](https://github.com/idanbuller/DetectionEngineering/actions/workflows/detection-live-splunk.yml)
 
 The original Splunk-focused tool suite (`spl-lint`, `synthlog`, `spltest`, `detval`, `detsim`,
 `detcov`, `sigma2splunk`, `detections/`) is still here. The new layer (`detops`, canonical Sigma
@@ -186,7 +187,8 @@ build/health/state.json                 # volume baselines + three-run schema dr
 - **Live lab:** `.github/workflows/detection-live-splunk.yml` starts a disposable Splunk in the
   runner with generated credentials, sends the fixtures through HEC, runs every compiled Splunk
   query, runs live health checks, and exercises create/update deployment. No vendor secrets are
-  required. It runs weekly and on demand.
+  required. It runs weekly and on demand; the first run passed all 8 query checks, 46 health
+  checks, and the create/update lifecycle.
 - **Control plane:** `.github/workflows/detops-package.yml` lints and unit-tests `detops` on
   Python 3.11–3.13.
 

@@ -241,6 +241,13 @@ localhost:
 - a real bug in the update path (sending `name` on the item endpoint caused HTTP 409) was found
   and fixed.
 
+The [`detection-live-splunk` workflow](../.github/workflows/detection-live-splunk.yml) repeated
+the same validation on a GitHub-hosted runner on 2026-12-14 (run
+[49393636064](https://github.com/idanbuller/DetectionEngineering/actions/runs/49393636064)):
+27/27 fixture events indexed, 8/8 compiled Splunk queries passed, 46 health checks reported
+40 pass and 6 informational results, and deployment created 8 saved searches then updated 8 and
+created none on the second run. It uses generated per-run credentials and no repository secrets.
+
 Elastic health and Elastic rule import were unit-tested with mocked HTTP and validated with
 dry runs. The repository does not stand up a live Elastic/Kibana stack in its default CI.
 
