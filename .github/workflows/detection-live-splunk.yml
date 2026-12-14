@@ -83,15 +83,6 @@ jobs:
             --out-dir build/health-live | tee build/live/health.log
           cat build/health-live/health.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create disposable Splunk API token
-        run: |
-          response="$(curl -ks -u "admin:$SPLUNK_PASSWORD" -X POST \
-            'https://127.0.0.1:18089/services/authorization/tokens?output_mode=json' \
-            -d name=admin -d audience=detops-ci-live)"
-          token="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["entry"][0]["content"]["token"])')"
-          echo "::add-mask::$token"
-          echo "SPLUNK_TOKEN=$token" >> "$GITHUB_ENV"
-
       - name: Exercise deployment adapter (dry-run, create, idempotent update)
         run: |
           mkdir -p build/live

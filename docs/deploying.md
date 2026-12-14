@@ -29,7 +29,8 @@ non-production Kibana space before using them in a production environment.
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `SPLUNK_URL` | yes | — | Management URL, e.g. `https://splunk.example.com:8089` |
-| `SPLUNK_TOKEN` | yes | — | Token sent as `Authorization: Bearer <token>` |
+| `SPLUNK_TOKEN` | yes | — | Token sent as `Authorization: Bearer <token>` (preferred) |
+| `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` | no | — | Basic-auth fallback for a disposable/local lab when no token is set |
 | `SPLUNK_APP` | no | `search` | App namespace in `/servicesNS/{owner}/{app}` |
 | `SPLUNK_OWNER` | no | `nobody` | Owner namespace; `nobody` means app/shared context |
 | `SPLUNK_INSECURE` | no | unset | `1`, `true`, `yes` or `on` disables TLS verification |

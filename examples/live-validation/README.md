@@ -90,11 +90,13 @@ Live health uses the management API and the per-source filters in `health/source
 detops health --live --target splunk
 ```
 
-Deployment needs an API token and writes saved searches to the app/owner namespace you choose:
+Deployment uses `SPLUNK_TOKEN` when set, or `SPLUNK_USERNAME`/`SPLUNK_PASSWORD` for a local/lab
+instance. It writes saved searches to the app/owner namespace you choose:
 
 ```bash
 export SPLUNK_APP=search
 export SPLUNK_OWNER=nobody
+# either SPLUNK_TOKEN=... or SPLUNK_USERNAME=admin + SPLUNK_PASSWORD=...
 detops deploy splunk --dry-run
 detops deploy splunk
 detops deploy splunk        # second run should update all and create none
@@ -118,8 +120,8 @@ Against Splunk Enterprise 10.6.2.5 in a disposable container on localhost:
 This local flow is automated as a weekly/manual GitHub workflow,
 [`.github/workflows/detection-live-splunk.yml`](../../.github/workflows/detection-live-splunk.yml).
 It starts a disposable Splunk on the runner with a generated password, runs the harness, live
-health, and create/update deployment checks, uploads the evidence, and removes the container. It
-needs no repository secrets.
+health, and create/update deployment checks using the generated lab credentials, uploads the
+evidence, and removes the container. It needs no repository secrets.
 
 The Elastic adapter has not been live-tested against a real Kibana in this repository; its health
 and import paths are unit-tested with mocked HTTP and dry-run validated. See
