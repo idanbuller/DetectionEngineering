@@ -5,9 +5,10 @@ truth; `detops` validates them, executes their fixture tests with the pySigma ma
 compiles them for multiple SIEMs, produces coverage reports, runs offline and live detection
 health checks, and deploys vetted artifacts.
 
-It intentionally calls the official `sigma` CLI instead of reimplementing query conversion. That
-keeps the repository aligned with the Sigma ecosystem and lets you add any pySigma backend your
-stack uses.
+It calls the official `sigma` CLI for Splunk, Elastic and the Microsoft Kusto pipelines. Wazuh
+has no official pySigma backend, so `detops` includes one small, fail-closed native compiler for
+the reviewed Wazuh 4.x XML subset. Adding a pySigma backend remains a plugin install plus a target
+definition.
 
 ## Commands
 
@@ -21,7 +22,7 @@ stack uses.
 | `detops upstream` | Compare curated rules with an upstream SigmaHQ rules checkout by ID/date |
 | `detops health` | Run offline detection health checks, or live Splunk/Elastic probes with `--live` |
 | `detops build` | Validate, test, compile, and report coverage in one command |
-| `detops deploy` | Deploy compiled artifacts to Splunk or Elastic (dry-run supported) |
+| `detops deploy` | Deploy compiled artifacts to Splunk, Elastic or Wazuh (dry-run supported) |
 
 Run `detops <command> --help` for options. The repository-level documentation is the better
 starting point: [`docs/ci-cd.md`](../docs/ci-cd.md), [`docs/targets.md`](../docs/targets.md) and

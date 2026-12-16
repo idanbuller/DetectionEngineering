@@ -55,10 +55,11 @@ jobs:
           detops coverage
           cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify Splunk and Elastic deployment plans (dry run)
+      - name: Verify Splunk, Elastic and Wazuh deployment plans (dry run)
         run: |
           detops deploy splunk --dry-run
           detops deploy elastic --dry-run
+          detops deploy wazuh --dry-run
 
       - name: Upload compiled artifacts, test results and coverage
         if: always()

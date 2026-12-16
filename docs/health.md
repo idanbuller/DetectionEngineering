@@ -248,13 +248,18 @@ the same validation on a GitHub-hosted runner on 2026-12-14 (run
 40 pass and 6 informational results, and deployment created 8 saved searches then updated 8 and
 created none on the second run. It uses generated per-run credentials and no repository secrets.
 
-Elastic health and Elastic rule import were unit-tested with mocked HTTP and validated with
-dry runs. The repository does not stand up a live Elastic/Kibana stack in its default CI.
+Elastic health and Elastic rule import are also exercised against a disposable
+Elasticsearch/Kibana stack by the
+[`detection-live-elastic` workflow](../.github/workflows/detection-live-elastic.yml). On
+2026-12-16 the local run indexed 24 fixture events, passed 7/7 compiled EQL rules, reported 39
+live health checks with no failures (34 pass and 5 informational on the first run), and imported
+7 rules on the first pass then updated 7 on the second. The Wazuh and Sentinel labs validate rule
+execution and artifacts; they do not yet have `detops health --live` adapters.
 
 ## Limitations and next checks
 
-- The live probes cover Splunk and Elasticsearch only. Microsoft Defender health has no live
-  adapter yet; its target is compiled to KQL query files.
+- The live probes cover Splunk and Elasticsearch only. Wazuh, Sentinel and Microsoft Defender
+  have no health adapters yet; their live labs validate compiled rules and artifacts instead.
 - Schema drift only checks target fields required by the source contract. It does not detect new
   or removed optional fields, value-distribution shifts, or host-set drift.
 - `index_health` is implemented for Elastic index-not-found; Splunk index absence currently

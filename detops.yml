@@ -68,6 +68,42 @@ targets:
           The starter has no reviewed ECS AWS CloudTrail mapping yet; ships for Splunk only
           until field mappings are added and tested.
 
+  # Wazuh 4.x manager rules. Wazuh has no official pySigma backend; detops compiles the
+  # reviewed Windows/Sysmon and AWS CloudTrail subset to native XML and refuses fields
+  # and boolean logic it cannot render faithfully.
+  wazuh:
+    backend: wazuh
+    pipelines: []
+    artifact: wazuh_rules_xml
+    enabled: false
+    exclude:
+      - rule: linux/*
+        reason: >-
+          Wazuh's auditd decoder exposes process argv across EXECVE a0..aN; there is no
+          single CommandLine field, so this rule would deploy and never match.
+      - rule: macos/*
+        reason: >-
+          Wazuh's osquery process_events decoder has no parent executable path, so the
+          OpenCode parent-image exclusion cannot be preserved.
+
+  # Microsoft Sentinel scheduled analytics rules. The KQL is compiled with the same
+  # Microsoft XDR pipeline for the starter's Defender-connected tables; the artifact is a
+  # deployable ARM template. AWS needs a reviewed Sentinel mapping before it is included.
+  sentinel:
+    backend: kusto
+    pipelines:
+      - microsoft_xdr
+    artifact: sentinel_analytics_rules
+    sigma_bin_env: DETOPS_SIGMA_MICROSOFT
+    interval: 5m
+    lookback: 6m
+    enabled: false
+    exclude:
+      - rule: cloud/aws/*
+        reason: >-
+          The starter Sentinel target uses Microsoft XDR tables for fidelity. A reviewed
+          AWSCloudTrail table mapping is still required for the AWS rule.
+
   # Microsoft Defender XDR custom detections. Kusto needs the compatibility-pinned Sigma CLI
   # environment described in docs/targets.md; DETOPS_SIGMA_MICROSOFT selects its binary.
   microsoft_defender:

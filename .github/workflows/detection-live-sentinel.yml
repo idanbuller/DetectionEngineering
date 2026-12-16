@@ -1,0 +1,66 @@
+name: detection-live-sentinel
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly live KQL validation in the Kusto emulator; ARM template is uploaded as evidence.
+    - cron: "43 6 * * 3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detection-live-sentinel
+  cancel-in-progress: false
+
+jobs:
+  live-sentinel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KUSTO_URL: http://127.0.0.1:18080
+      KUSTO_DATABASE: NetDefaultDB
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up detops and the Kusto Sigma environment
+        uses: ./.github/actions/setup-detops
+        with:
+          install-microsoft: "true"
+
+      - name: Compile the Sentinel target
+        env:
+          DETOPS_SIGMA_MICROSOFT: .venv-microsoft/bin/sigma
+        run: detops compile --target sentinel
+
+      - name: Start disposable Kusto emulator
+        run: |
+          set -euo pipefail
+          docker run -d --name detops-kusto-live \
+            -m 4G \
+            -p 127.0.0.1:18080:8080 \
+            -e ACCEPT_EULA=Y \
+            mcr.microsoft.com/azuredataexplorer/kustainer-linux@sha256:3ef49ff5f7e34c49e1cb36abca7f362d96a1f9b0b074d4d0d6c7d9bacccbcd18
+
+      - name: Validate compiled Sentinel KQL with fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p build/live
+          python examples/live-validation/run_sentinel.py --timeout 300 \
+            | tee build/live/kusto-validation.log
+
+      - name: Upload live Sentinel evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: detection-live-sentinel-${{ github.run_id }}
+          path: |
+            build/live/
+            build/compile/sentinel/analytics-rules.arm.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Stop disposable Kusto emulator
+        if: always()
+        run: docker rm -f detops-kusto-live || true

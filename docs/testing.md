@@ -2,8 +2,8 @@
 
 A detection test is a vendor-neutral assertion about a Sigma rule: *this event must match* or
 *this look-alike must not*. `detops test` sends the events and the rule to pySigma's matching
-engine through the official `sigma match` command. No Splunk, Elastic or Microsoft tenant is
-required.
+engine through the official `sigma match` command. No Splunk, Elastic, Wazuh, Sentinel or
+Microsoft tenant is required.
 
 ## Test format
 
@@ -148,5 +148,8 @@ mapping rather than rule logic.
   invokes `sigma` without flags that enable external data sources. Do not add flags such as
   `--allow-external-sources` to a workflow that processes untrusted pull requests.
 
-For live verification options, see the root README's Splunk tool suite and the
-[operating model](operating-model.md).
+Compiled artifacts are separately exercised against real engines by the self-contained
+[Splunk, Elastic/Kibana, Wazuh and Sentinel labs](../examples/live-validation/README.md). Those
+labs are stronger than fixture tests but still do not replace tuning against your own production
+telemetry. For live verification of deployed detections, see the root README's Splunk tool suite
+and the [operating model](operating-model.md).

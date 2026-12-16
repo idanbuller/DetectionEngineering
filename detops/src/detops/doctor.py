@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .config import Config
+from .rules import load_rule_file
 from .sigma_cli import SigmaError, convert_rule, target_sigma_binary
+from .wazuh import WazuhCompileError, compile_wazuh_rule
 
 PROBE_RULE = """\
 title: detops doctor probe
@@ -63,12 +65,23 @@ def check_targets(
                 results.append(DoctorResult(name, False, "", "unknown target"))
                 continue
             try:
+                if target.backend == "wazuh":
+                    native = compile_wazuh_rule(load_rule_file(probe_rule, "probe.yml"))
+                    results.append(
+                        DoctorResult(
+                            name,
+                            bool(native.xml.strip()),
+                            "detops (native Wazuh compiler)",
+                            "native compiler produced Wazuh XML",
+                        )
+                    )
+                    continue
                 binary = target_sigma_binary(target, environment)
                 query = convert_rule(probe_rule, target, binary=binary, root=config.root)
                 ok = bool(query.strip())
                 message = "pipeline produced a query" if ok else "pipeline produced an empty query"
                 results.append(DoctorResult(name, ok, binary, message))
-            except SigmaError as exc:
+            except (SigmaError, WazuhCompileError) as exc:
                 results.append(DoctorResult(name, False, "", str(exc)))
     finally:
         shutil.rmtree(probe_dir, ignore_errors=True)

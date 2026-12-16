@@ -4,12 +4,14 @@ A **target** is one destination query language or product. Targets are declared 
 [`detops.yml`](../detops.yml); each target points at an installed pySigma backend, a list of
 processing pipelines, and an artifact format.
 
-The starter ships three targets:
+The starter ships five targets:
 
 | Target | Backend | Pipelines | Native artifact | Native deploy adapter |
 |---|---|---|---|---|
 | `splunk` | `splunk` | `splunk_windows`, local CIM mapping, local index overlay | `savedsearches.conf` | Yes (`detops deploy splunk`) |
 | `elastic` | `eql` | `ecs_windows`, local Unix ECS mapping | Kibana detection-rule NDJSON | Yes (`detops deploy elastic`) |
+| `wazuh` | native Wazuh 4.x XML compiler | none (reviewed field map in code) | `detops_rules.xml` | Yes (`detops deploy wazuh`) |
+| `sentinel` | `kusto` | `microsoft_xdr` | Sentinel scheduled-rule ARM template | No; deploy the ARM template with your approved Azure pipeline |
 | `microsoft_defender` | `kusto` | `microsoft_xdr` | Per-rule KQL query files | No; publish the query files and import/deploy with your approved Microsoft process |
 
 The compiled query list is also stored in `build/compile/manifest.json` for every target.
@@ -24,9 +26,18 @@ The compiled query list is also stored in `build/compile/manifest.json` for ever
   import.
 - Microsoft Defender XDR uses the Kusto backend's `microsoft_xdr` pipeline. No mapping exists in
   the starter for AWS CloudTrail, so the AWS rule is explicitly excluded for this target.
+- Wazuh 4.x rules are flat conjunctions, so a direct Sigma translation is usually wrong. `detops`
+  expands the rule to field-level disjunctive normal form and emits one sibling Wazuh rule per
+  branch; negated conditions become `<field negate="yes">`. There is no official pySigma Wazuh
+  backend, so the target uses a small native compiler that refuses fields or modifiers it cannot
+  map faithfully. Wazuh 5's Sigma-YAML detection engine is a different format and is not emitted
+  by this target.
+- Microsoft Sentinel uses the same `microsoft_xdr` KQL for the reviewed Microsoft tables and then
+  wraps each query in a scheduled `Microsoft.SecurityInsights/alertRules` ARM resource. This keeps
+  the KQL, tactics, techniques, severity and query cadence in one deployable artifact.
 
-The Microsoft Kusto plugin currently requires an older pySigma. See
-[Compatibility environment](#compatibility-environment).
+The Microsoft Kusto plugin currently requires an older pySigma, which affects both `sentinel` and
+`microsoft_defender`. See [Compatibility environment](#compatibility-environment).
 
 ## Configuration reference
 
@@ -97,22 +108,23 @@ Unknown keys are errors. This catches typos before they silently disable a check
 
 | Key | Required | Meaning |
 |---|---|---|
-| `backend` | yes | Backend identifier passed to `sigma convert -t`, e.g. `splunk`, `eql`, `kusto`, `lucene`, `esql`. |
-| `pipelines` | no | Built-in pipeline names or relative paths to pipeline YAML files. Passed as repeated `-p` flags. |
+| `backend` | yes | Backend identifier passed to `sigma convert -t`, e.g. `splunk`, `eql`, `kusto`, `lucene`, `esql`. `wazuh` selects the native Wazuh compiler instead. |
+| `pipelines` | no | Built-in pipeline names or relative paths to pipeline YAML files. Passed as repeated `-p` flags. Ignored by the native Wazuh compiler. |
 | `format` | no | `sigma convert -f` format; default `default`. Used when a custom `query_files` artifact wants a backend-native format. |
-| `artifact` | no | `splunk_savedsearches`, `elastic_siem_ndjson`, or `query_files` (default). |
+| `artifact` | no | `splunk_savedsearches`, `elastic_siem_ndjson`, `wazuh_rules_xml`, `sentinel_analytics_rules`, or `query_files` (default). |
 | `sigma_bin_env` | no | Name of an environment variable holding the Sigma executable for this target. Used for the compatibility environment. |
 | `exclude` | no | Rules intentionally not compiled for this target. Entries are a glob string or `{rule: <glob>, reason: <text>}`. |
 | `index_patterns` | for Elastic | Index patterns written into Elastic detection rules. |
-| `interval` | no | Elastic rule schedule interval, default `5m`. |
-| `lookback` | no | Elastic rule lookback, default `6m` (rendered as `now-6m`). |
+| `interval` | no | Elastic rule schedule interval and Sentinel `queryFrequency` source, default `5m`. |
+| `lookback` | no | Elastic rule lookback (rendered as `now-6m`) and Sentinel `queryPeriod` source, default `6m`. |
 | `max_signals` | no | Elastic `max_signals`, default `100`. |
 | `enabled` | no | Whether rules/artifacts are active after deployment. Defaults to `false` for safety. |
 | `schedule` | no | `cron`, `earliest`, `latest` strings. Used by the Splunk saved-search artifact and adapters. |
 
-Artifact/backend combinations are checked: `splunk_savedsearches` requires `backend: splunk` and
-`elastic_siem_ndjson` requires `backend: eql`. Other backends can still use `query_files`; if that
-backend requires a pipeline, pass one in `pipelines`.
+Artifact/backend combinations are checked: `splunk_savedsearches` requires `backend: splunk`,
+`elastic_siem_ndjson` requires `backend: eql`, `wazuh_rules_xml` requires `backend: wazuh`, and
+`sentinel_analytics_rules` requires `backend: kusto`. Other backends can still use `query_files`;
+if that backend requires a pipeline, pass one in `pipelines`.
 
 ### Pipeline paths and priorities
 
@@ -170,6 +182,73 @@ framework mappings. The rules retain ATT&CK tags. Add a reviewed framework mappi
 Elastic process requires it; `detops` coverage is generated independently from Sigma tags.
 
 The Elastic AWS CloudTrail rule is excluded until a reviewed ECS mapping and target test exist.
+
+### Wazuh 4.x
+
+The `wazuh` target emits native Wazuh manager XML at
+`build/compile/wazuh/detops_rules.xml`, plus one `.xml` fragment per Sigma rule. The compiler
+uses reviewed field mappings for Windows/Sysmon process and registry telemetry and for AWS
+CloudTrail events delivered by the Wazuh AWS module. Rules are scoped to the relevant built-in
+group and event ID: Windows rules use `if_group: windows` plus the Sysmon provider and event ID 1
+or 13; AWS rules use `if_group: amazon` plus `integration=aws` and `aws.source=cloudtrail`.
+
+A Wazuh rule is a flat conjunction. The compiler:
+
+- expands field-level ORs into disjunctive normal form and emits one sibling rule per branch;
+- keeps multiple values on one field as one PCRE2 alternation;
+- emits `|contains|all` values as separate ANDed fields;
+- converts negated Sigma selections into `<field negate="yes">`, not comments;
+- assigns deterministic rule IDs starting at `100100` (review collisions with other local rules);
+- refuses a rule if it needs an unmapped field, modifier or logsource.
+
+The starter excludes the Linux rule because Wazuh's auditd decoder has no single `CommandLine`
+field, and the macOS rule because the osquery process decoder has no parent executable path. The
+AWS and Windows/Sysmon rules compile. Wazuh 5's newer Sigma-YAML detection engine is not the same
+artifact format; this target is specifically for Wazuh 4.x managers.
+
+Native deployment uses:
+
+```bash
+export WAZUH_URL=https://wazuh.example.com:55000
+export WAZUH_USERNAME=wazuh
+export WAZUH_PASSWORD='...'
+detops deploy wazuh --dry-run
+detops deploy wazuh
+```
+
+The adapter authenticates, uploads `detops_rules.xml` with `overwrite=true` through
+`/rules/files/{filename}`, then requests `/manager/restart`. Secret handling is described in
+[Deploying](deploying.md). The self-contained lab applies the documented logtest-only base-rule
+workaround and uses the same manager API for upload/restart.
+
+### Microsoft Sentinel
+
+The `sentinel` target compiles the same reviewed Microsoft KQL as `microsoft_defender` (the
+`microsoft_xdr` pipeline) and then renders each query as a scheduled
+`Microsoft.SecurityInsights/alertRules` resource. The artifact is
+`build/compile/sentinel/analytics-rules.arm.json`.
+
+The starter uses `DeviceProcessEvents` and `DeviceRegistryEvents`, the tables produced by
+Defender XDR connectors into Microsoft Sentinel. No reviewed `AWSCloudTrail` mapping exists yet,
+so the AWS rule is excluded. Sigma tactics and techniques become Sentinel `tactics` and
+`techniques`, Sigma severity becomes Sentinel severity, and `interval`/`lookback` become ISO-8601
+`queryFrequency`/`queryPeriod`. Rules are emitted with `enabled: false` unless the target is
+enabled.
+
+Deploy from the generated ARM template with your approved Azure path, for example:
+
+```bash
+az deployment group create \
+  --resource-group <resource-group> \
+  --template-file build/compile/sentinel/analytics-rules.arm.json \
+  --parameters workspaceName=<log-analytics-workspace>
+```
+
+The live Sentinel lab does not need an Azure subscription: it starts the Azure Data Explorer
+Kusto emulator, creates `DeviceProcessEvents`/`DeviceRegistryEvents`, loads the mapped fixtures,
+runs every compiled KQL query and validates the ARM template shape. This proves query-level
+behavior and the artifact contract, not Azure control-plane deployment or connector-specific
+ingestion.
 
 ### Microsoft Defender XDR
 

@@ -6,11 +6,14 @@
 detops compile                       # or detops build
 cat build/compile/manifest.json      # inspect target counts and rule queries
 detops deploy splunk --dry-run       # show the planned saved-search upserts
+detops deploy wazuh --dry-run        # show the planned Wazuh rules upload
 ```
 
-The public repository does not include live vendor credentials, and its CI validates the adapters
-with mocked HTTP only. Exercise the commands against a non-production Splunk app and a
-non-production Kibana space before using them in a production environment.
+The public repository does not include persistent vendor credentials. Adapter unit tests use
+mocked HTTP, while the self-contained weekly labs exercise the Splunk, Elastic/Kibana and Wazuh
+adapters against real disposable instances. Exercise the commands against non-production vendor
+instances before using them in production; a lab pass is not a substitute for reviewing your own
+field mappings and schedules.
 
 ## Splunk
 
@@ -140,6 +143,76 @@ Rollback follows the same pattern as Splunk: disable in Kibana first, revert the
 redeploy. Rules no longer present in the manifest remain in Kibana until removed or disabled
 there.
 
+## Wazuh 4.x
+
+### Prerequisites
+
+1. A Wazuh 4.x manager API reachable from the runner (default port 55000) and an API user with
+   permission to upload rules and restart the manager. The default `wazuh` user or a dedicated
+   service account with the same permissions works for the starter.
+2. A backup of `/var/ossec/etc/rules/` and a review of rule IDs. The compiler starts at `100100`,
+   which must not collide with other local rules.
+3. A trusted TLS certificate. `WAZUH_INSECURE=true` is for a disposable lab only.
+4. A Wazuh version supported by this target: 4.x XML rules. Wazuh 5's Sigma-compatible YAML
+   detection engine is not this artifact format.
+
+### Environment contract
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `WAZUH_URL` | yes | — | Manager API base URL, e.g. `https://wazuh.example.com:55000` |
+| `WAZUH_USERNAME` | yes | — | Wazuh API user |
+| `WAZUH_PASSWORD` | yes | — | Wazuh API password |
+| `WAZUH_INSECURE` | no | unset | Disables TLS verification for a lab |
+
+### What the adapter does
+
+1. Authenticates with `GET /security/user/authenticate` and obtains a JWT.
+2. Uploads the combined XML as `detops_rules.xml` with `overwrite=true` through
+   `PUT /rules/files/detops_rules.xml`.
+3. Requests `PUT /manager/restart` so the manager loads the updated rule set.
+4. Reports how many compiled rules were in the uploaded file.
+
+The upload overwrites only `detops_rules.xml`; it does not edit built-in rules or other local
+rule files. Rule IDs are deterministic within a compile, but inserting or reordering rules can
+change branch IDs. Review the diff and the IDs generated for your environment.
+
+### What it does not do
+
+- It does not delete other custom rules or files, nor prune rules removed from a prior bundle.
+- It does not perform a production logtest. The live lab uses `logtest` with a disposable
+  manager and the documented EventChannel test workaround.
+- It does not configure Wazuh agent groups, decoders, active responses, indexer outputs or
+  dashboards. Only the rule file is managed.
+- It does not cover Wazuh 5 native Sigma YAML rules.
+
+To roll back, restore the previous `detops_rules.xml` (or remove it through the Wazuh manager)
+and restart the manager again. If a rule ID changed, the old ID disappears only when its file is
+removed or overwritten.
+
+## Microsoft Sentinel
+
+There is no native deployment adapter in `detops` 0.1. `detops compile --target sentinel` writes
+`build/compile/sentinel/analytics-rules.arm.json`, plus per-rule KQL query files and a manifest.
+The ARM template creates scheduled `Microsoft.SecurityInsights/alertRules` resources and expects
+one parameter, `workspaceName`, naming an existing Log Analytics workspace with Microsoft
+Sentinel enabled. The generated rules are disabled by default.
+
+With an authenticated Azure CLI environment, deploy the template with:
+
+```bash
+az deployment group create \
+  --resource-group <resource-group> \
+  --template-file build/compile/sentinel/analytics-rules.arm.json \
+  --parameters workspaceName=<workspace-name>
+```
+
+The starter uses the Microsoft XDR tables (`DeviceProcessEvents` and `DeviceRegistryEvents`),
+which are available in Sentinel through the relevant Microsoft connectors. The AWS rule is
+excluded until a reviewed Sentinel CloudTrail mapping is added. The live Sentinel lab validates
+the KQL in the Azure Data Explorer Kusto emulator and checks the ARM JSON shape; it does not
+prove Azure control-plane deployment or connector ingestion.
+
 ## Microsoft Defender XDR
 
 There is no native deployment adapter in `detops` 0.1. `detops compile` generates one KQL file
@@ -152,12 +225,13 @@ those query files with your approved process:
   uses, with mocked-unit tests and a protected CI environment.
 
 If you do not want to install the compatibility environment, run
-`detops build --target splunk --target elastic` so the Microsoft target is not selected. Selecting
-it without `DETOPS_SIGMA_MICROSOFT` makes the compile fail with a target-level error.
+`detops build --target splunk --target elastic --target wazuh` so the Microsoft targets are not
+selected. Selecting Sentinel or Defender without `DETOPS_SIGMA_MICROSOFT` makes the compile fail
+with a target-level error.
 
 ## Adding a deployment adapter
 
-The reference implementations are [`deploy_splunk` and `deploy_elastic`](../detops/src/detops/deploy.py).
+The reference implementations are [`deploy_splunk`, `deploy_elastic` and `deploy_wazuh`](../detops/src/detops/deploy.py).
 A new adapter should:
 
 1. accept a compiled manifest and a target name; validate the target's backend/artifact;
@@ -209,8 +283,9 @@ compiled rules or a target-level error.
 
 ## Secret handling
 
-- Keep `SPLUNK_TOKEN` and `KIBANA_API_KEY` in a protected GitHub environment, not in repository
-  variables, and rotate them on a schedule or after staff changes.
+- Keep `SPLUNK_TOKEN`, `KIBANA_API_KEY`, `WAZUH_USERNAME`/`WAZUH_PASSWORD` and any Azure
+  credentials in a protected GitHub environment, not in repository variables, and rotate them on
+  a schedule or after staff changes.
 - GitHub masks secret values in logs, but avoid printing environment variables or serializing
   request headers in custom steps.
 - Pull-request and scheduled detection workflows never receive these secrets. Only the

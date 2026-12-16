@@ -83,10 +83,15 @@ Sigma detection content and fixtures, target pipelines/adapters, and improvement
 
 - If you add a new backend to `requirements/`, pin it, run `detops doctor`, compile the full pack
   and leave a note about compatibility. Backends do not all support the same pySigma version.
+- Wazuh has no official pySigma backend. Its reviewed field mappings, DNF expansion and negations
+  live in `detops/src/detops/wazuh.py`; changes there need unit tests plus a live-lab run against
+  the Wazuh manager, not just XML-shape checks.
 
 ## `detops` changes
 
-`detops` calls the Sigma CLI; it does not duplicate conversion logic. Keep that boundary.
+`detops` calls the Sigma CLI for official backends instead of duplicating their conversion logic.
+The native Wazuh compiler is the deliberate exception; keep it small, fail-closed and tested
+against real `wazuh-logtest`.
 
 ```bash
 cd detops

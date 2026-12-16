@@ -51,6 +51,26 @@ def test_rejects_artifact_backend_mismatch(repo) -> None:
         repo.load()
 
 
+def test_accepts_wazuh_and_sentinel_artifacts(repo) -> None:
+    repo.write_config(
+        targets={
+            "wazuh": {"backend": "wazuh", "pipelines": [], "artifact": "wazuh_rules_xml"},
+            "sentinel": {
+                "backend": "kusto",
+                "pipelines": [],
+                "artifact": "sentinel_analytics_rules",
+                "interval": "5m",
+                "lookback": "6m",
+            },
+        }
+    )
+    config = repo.load()
+    assert config.targets["wazuh"].artifact == "wazuh_rules_xml"
+    assert config.targets["sentinel"].artifact == "sentinel_analytics_rules"
+    assert config.targets["sentinel"].interval == "5m"
+    assert config.targets["sentinel"].lookback == "6m"
+
+
 def test_elastic_target_requires_index_patterns(repo) -> None:
     repo.write_config(
         targets={
