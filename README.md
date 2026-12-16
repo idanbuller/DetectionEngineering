@@ -201,6 +201,10 @@ build/health/state.json                 # volume baselines + three-run schema dr
   EQL, live health and Kibana rule import; the Wazuh lab uploads rules through the manager API and
   runs real `logtest` fixtures; the Sentinel lab runs compiled KQL in the Kusto emulator and
   validates the ARM template. All four need no vendor secrets and run weekly and on demand.
+- **First live runs:** [Splunk](https://github.com/idanbuller/DetectionEngineering/actions/runs/49393636064),
+  [Elastic](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863458077),
+  [Wazuh](https://github.com/idanbuller/DetectionEngineering/actions/runs/49868487039) and
+  [Sentinel](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863468785) passed.
 - **Control plane:** `.github/workflows/detops-package.yml` lints and unit-tests `detops` on
   Python 3.11–3.13.
 

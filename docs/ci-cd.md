@@ -144,20 +144,26 @@ logs and, where relevant, the compiled native artifact as workflow artifacts.
   generates a `kibana_system` password and an API key through `prepare_elastic_lab.py`, creates
   fixture data streams, runs the EQL harness, runs live health against Elastic, and imports the
   NDJSON twice. The first import must report 7 created and the second 7 updated with no failures.
-  On 2026-12-16 the local run passed 7/7 EQL queries with 24 query fixtures and 24 health fixtures;
-  live health reported 39 checks, 0 failures; and the two Kibana imports matched the expected
-  create/update counts.
+  On 2026-12-16 the local run and GitHub run
+  [49863458077](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863458077)
+  passed 7/7 EQL queries with 24 query fixtures and 24 health fixtures; live health reported 39
+  checks with 0 failures; and the two Kibana imports matched the expected 7-created/7-updated
+  counts.
 - **`detection-live-wazuh`** starts Wazuh manager 4.14.11, uploads the generated XML through the
   manager API, waits for the restart, repeats the overwrite and waits again, then runs every
   compiled rule through `logtest` with its fixtures. Windows rules are field-scoped, so the lab
   uses generic JSON fixtures without changing built-in ruleset files; AWS rules use the existing
   `amazon` group. The local run on 2026-12-16 passed 6/6 compiled rules across 20 fixture events;
-  both API upload/restart cycles succeeded.
+  both API upload/restart cycles succeeded. The GitHub live run
+  [49868487039](https://github.com/idanbuller/DetectionEngineering/actions/runs/49868487039)
+  passed the same 6 rules.
 - **`detection-live-sentinel`** starts the Azure Data Explorer Kusto emulator, loads the fixture
   rows into `DeviceProcessEvents` and `DeviceRegistryEvents`, runs the compiled KQL for every rule
-  and checks that `analytics-rules.arm.json` has one scheduled resource per rule. The local run on
-  2026-12-16 passed 7/7 queries with 24 fixtures and produced a 7-resource ARM template. This is a
-  Kusto-engine check, not an Azure control-plane deployment.
+  and checks that `analytics-rules.arm.json` has one scheduled resource per rule. The local run and
+  GitHub run
+  [49863468785](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863468785)
+  on 2026-12-16 passed 7/7 queries with 24 fixtures and produced a 7-resource ARM template. This
+  is a Kusto-engine check, not an Azure control-plane deployment.
 
 ## Continuous delivery
 
