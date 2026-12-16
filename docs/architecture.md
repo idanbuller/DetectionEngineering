@@ -156,9 +156,9 @@ index pattern. The target pipeline list bridges that gap:
   `pipelines/elastic/field_mappings.yml` adds ECS mappings for Linux and macOS process telemetry.
   Index patterns are set per target in `detops.yml` and injected into the NDJSON.
 - **Wazuh 4.x:** the native compiler maps reviewed Windows/Sysmon fields to `win.eventdata.*` and
-  AWS CloudTrail fields to `aws.*`, scopes each rule by provider/event ID or integration/source
-  fields, expands disjunctions into sibling rules and emits negations as Wazuh `negate="yes"`
-  conditions.
+  AWS CloudTrail fields to `aws.*`, scopes Windows rules by provider/event ID and AWS rules by
+  the `amazon` group plus integration/source fields, expands disjunctions into sibling rules and
+  emits negations as Wazuh `negate="yes"` conditions.
 - **Sentinel / Microsoft Defender XDR:** the compatibility environment uses the `microsoft_xdr`
   pipeline from the Kusto backend, which maps process, registry and cloud sources to Microsoft
   tables. Sentinel then wraps each KQL query in a scheduled analytics-rule ARM resource; Defender

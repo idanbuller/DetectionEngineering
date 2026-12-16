@@ -126,11 +126,10 @@ Kibana import created **7** rules and the second updated **7**, with **0** faile
 ## Wazuh
 
 The Wazuh lab runs a Wazuh 4.14 manager, uploads the generated XML through the manager API,
-restarts the manager, and validates every compiled rule with the manager's `logtest` API. The
-compiled rules are self-contained and field-scoped: Windows rules require the Sysmon provider
-plus event ID 1 or 13, and AWS rules require `integration=aws` plus `aws.source=cloudtrail`. That
-lets the lab feed generic JSON fixtures through `logtest` without modifying any built-in Wazuh
-ruleset file.
+restarts the manager, and validates every compiled rule with the manager's `logtest` API. Windows
+rules are field-scoped: they require the Sysmon provider plus event ID 1 or 13. AWS rules use the
+built-in `amazon` group plus `integration=aws` and `aws.source=cloudtrail`. That lets the lab
+feed generic JSON fixtures through `logtest` without modifying any built-in Wazuh ruleset file.
 
 Start the manager:
 

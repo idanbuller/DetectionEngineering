@@ -200,12 +200,14 @@ def _case_matches(
     source_name: str,
     custom_ids: set[int],
     events: list[dict[str, Any]],
-) -> list[bool]:
-    matched: list[bool] = []
+) -> list[tuple[bool, int | None, str]]:
+    matched: list[tuple[bool, int | None, str]] = []
     for raw_event in events:
         event, location = _event_for(source_name, raw_event)
-        final_id, _ = _logtest(session, base, headers, event, location, verify)
-        matched.append(final_id in custom_ids)
+        final_id, description = _logtest(
+            session, base, headers, event, location, verify
+        )
+        matched.append((final_id in custom_ids, final_id, description))
     return matched
 
 
@@ -302,15 +304,23 @@ def main(argv: list[str] | None = None) -> int:
                 except Exception as exc:
                     rule_failures.append(f"{case.name}: {exc}")
                     continue
+                flags = [item[0] for item in matched]
+                final_rules = ", ".join(
+                    f"{rule_id}:{description}"
+                    for _, rule_id, description in matched
+                    if rule_id is not None
+                )
                 if case.expect == "match":
-                    ok = all(matched) if case.match_all else any(matched)
+                    ok = all(flags) if case.match_all else any(flags)
                     if not ok:
                         rule_failures.append(
-                            f"{case.name}: expected match, matched {sum(matched)}/{len(matched)}"
+                            f"{case.name}: expected match, matched {sum(flags)}/{len(flags)} "
+                            f"(final rules: {final_rules or 'none'})"
                         )
-                elif any(matched):
+                elif any(flags):
                     rule_failures.append(
-                        f"{case.name}: expected no_match, matched {sum(matched)} event(s)"
+                        f"{case.name}: expected no_match, matched {sum(flags)} event(s) "
+                        f"(final rules: {final_rules or 'none'})"
                     )
         if rule_failures:
             failures += 1

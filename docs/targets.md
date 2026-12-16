@@ -188,11 +188,11 @@ The Elastic AWS CloudTrail rule is excluded until a reviewed ECS mapping and tar
 The `wazuh` target emits native Wazuh manager XML at
 `build/compile/wazuh/detops_rules.xml`, plus one `.xml` fragment per Sigma rule. The compiler
 uses reviewed field mappings for Windows/Sysmon process and registry telemetry and for AWS
-CloudTrail events delivered by the Wazuh AWS module. Rules are field-scoped rather than chained to
-parent rules: Windows rules require the Sysmon provider plus event ID 1 or 13, and AWS rules
-require `integration=aws` plus `aws.source=cloudtrail`. This keeps the same rule content usable
-with Wazuh's EventChannel decoder in production and with generic-JSON `logtest` fixtures in the
-lab, without patching built-in rules.
+CloudTrail events delivered by the Wazuh AWS module. Windows rules are field-scoped rather than
+chained to parent rules: they require the Sysmon provider plus event ID 1 or 13, which keeps the
+same content usable with Wazuh's EventChannel decoder in production and generic-JSON `logtest`
+fixtures in the lab. AWS rules additionally use `if_group: amazon`, the Wazuh AWS module's parent
+group, plus `integration=aws` and `aws.source=cloudtrail`.
 
 A Wazuh rule is a flat conjunction. The compiler:
 
