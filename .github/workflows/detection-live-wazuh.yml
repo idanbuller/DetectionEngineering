@@ -59,13 +59,6 @@ jobs:
             exit 1
           fi
 
-      - name: Apply the logtest-only EventChannel workaround
-        run: |
-          set -euo pipefail
-          docker cp detops-wazuh-live:/var/ossec/ruleset/rules/0575-win-base_rules.xml /tmp/0575-win-base_rules.xml
-          python examples/live-validation/patch_wazuh_logtest.py /tmp/0575-win-base_rules.xml
-          docker cp /tmp/0575-win-base_rules.xml detops-wazuh-live:/var/ossec/ruleset/rules/0575-win-base_rules.xml
-
       - name: Deploy Wazuh rules and verify the manager accepts a second overwrite
         run: |
           set -euo pipefail

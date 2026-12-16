@@ -181,7 +181,8 @@ change branch IDs. Review the diff and the IDs generated for your environment.
 
 - It does not delete other custom rules or files, nor prune rules removed from a prior bundle.
 - It does not perform a production logtest. The live lab uses `logtest` with a disposable
-  manager and the documented EventChannel test workaround.
+  manager and generic JSON fixtures; production rules remain field-scoped for real EventChannel
+  and AWS module events.
 - It does not configure Wazuh agent groups, decoders, active responses, indexer outputs or
   dashboards. Only the rule file is managed.
 - It does not cover Wazuh 5 native Sigma YAML rules.

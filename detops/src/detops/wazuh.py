@@ -96,8 +96,8 @@ class WazuhRuleResult:
     next_id: int
 
 
-def _field_scope(rule: Rule) -> tuple[str, str, dict[str, str], list[tuple[str, str]]]:
-    """Return (if_group, group_name, field_map, scope_fields)."""
+def _field_scope(rule: Rule) -> tuple[str, dict[str, str], list[tuple[str, str]]]:
+    """Return (group_name, field_map, scope_fields)."""
 
     logsource = rule.data.get("logsource") or {}
     product = str(logsource.get("product", "")).strip().lower()
@@ -105,7 +105,6 @@ def _field_scope(rule: Rule) -> tuple[str, str, dict[str, str], list[tuple[str, 
     service = str(logsource.get("service", "")).strip().lower()
     if product == "windows" and category == "process_creation":
         return (
-            "windows",
             "windows",
             WINDOWS_PROCESS_FIELDS,
             [
@@ -116,7 +115,6 @@ def _field_scope(rule: Rule) -> tuple[str, str, dict[str, str], list[tuple[str, 
     if product == "windows" and category == "registry_set":
         return (
             "windows",
-            "windows",
             WINDOWS_REGISTRY_FIELDS,
             [
                 ("win.system.providerName", "Microsoft-Windows-Sysmon"),
@@ -125,7 +123,6 @@ def _field_scope(rule: Rule) -> tuple[str, str, dict[str, str], list[tuple[str, 
         )
     if product == "aws" and service == "cloudtrail":
         return (
-            "amazon",
             "amazon,aws",
             AWS_FIELDS,
             [("integration", "aws"), ("aws.source", "cloudtrail")],
@@ -422,7 +419,6 @@ def _add_rule(
     *,
     rule_id: int,
     level: int,
-    if_group: str,
     atoms: Sequence[FieldMatch],
     scope_fields: Sequence[tuple[str, str]],
     description: str,
@@ -431,7 +427,6 @@ def _add_rule(
     techniques: Sequence[str],
 ) -> None:
     element = ET.SubElement(root, "rule", id=str(rule_id), level=str(level))
-    ET.SubElement(element, "if_group").text = if_group
     for field, value in scope_fields:
         ET.SubElement(element, "field", name=field, type="pcre2").text = f"(?i)^{re.escape(value)}$"
     for atom in atoms:
@@ -463,7 +458,7 @@ def compile_wazuh_rule(
     detection = data.get("detection")
     if not isinstance(detection, dict) or "condition" not in detection:
         raise WazuhCompileError("Sigma rule has no detection.condition")
-    if_group, group_name, field_map, scope_fields = _field_scope(rule)
+    group_name, field_map, scope_fields = _field_scope(rule)
     product = str((data.get("logsource") or {}).get("product", "")).strip().lower()
     selections = {
         name: _selection_expression(value, field_map, product=product)
@@ -506,7 +501,6 @@ def compile_wazuh_rule(
             wrapper,
             rule_id=current,
             level=level,
-            if_group=if_group,
             atoms=sorted(branch, key=lambda atom: (atom.field, atom.modifier, atom.values)),
             scope_fields=scope_fields,
             description=description,

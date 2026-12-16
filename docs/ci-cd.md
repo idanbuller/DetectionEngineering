@@ -147,11 +147,11 @@ logs and, where relevant, the compiled native artifact as workflow artifacts.
   On 2026-12-16 the local run passed 7/7 EQL queries with 24 query fixtures and 24 health fixtures;
   live health reported 39 checks, 0 failures; and the two Kibana imports matched the expected
   create/update counts.
-- **`detection-live-wazuh`** starts Wazuh manager 4.14.11, applies the logtest-only EventChannel
-  workaround to base rule 60000, uploads the generated XML through the manager API, waits for the
-  restart, repeats the overwrite and waits again, then runs every compiled rule through `logtest`
-  with its fixtures. The local run on 2026-12-16 passed 6/6 compiled rules across 20 fixture
-  events; both API upload/restart cycles succeeded.
+- **`detection-live-wazuh`** starts Wazuh manager 4.14.11, uploads the generated XML through the
+  manager API, waits for the restart, repeats the overwrite and waits again, then runs every
+  compiled rule through `logtest` with its fixtures. The rules are field-scoped, so the lab uses
+  generic JSON fixtures without changing built-in ruleset files. The local run on 2026-12-16
+  passed 6/6 compiled rules across 20 fixture events; both API upload/restart cycles succeeded.
 - **`detection-live-sentinel`** starts the Azure Data Explorer Kusto emulator, loads the fixture
   rows into `DeviceProcessEvents` and `DeviceRegistryEvents`, runs the compiled KQL for every rule
   and checks that `analytics-rules.arm.json` has one scheduled resource per rule. The local run on

@@ -2,11 +2,10 @@
 """Live-validate the compiled Wazuh 4.x rules against fixture events.
 
 The harness sends each fixture to the Wazuh manager API's logtest endpoint and checks
-whether the final rule is one of the IDs compiled for that Sigma rule.
-
-Wazuh logtest does not natively accept raw Windows EventChannel events; the CI lab applies
-the documented workaround to base rule 60000 (decode the JSON fixture as JSON) and restarts
-the manager. That workaround is lab-only and does not change the production rules.
+whether the final rule is one of the IDs compiled for that Sigma rule. The compiled Wazuh rules
+are field-scoped (Sysmon provider/event ID and AWS integration/CloudTrail) rather than tied to a
+parent rule chain, so the same generic-JSON fixtures exercise them without changing any built-in
+Wazuh ruleset files.
 
 Environment:
   WAZUH_URL (default: https://127.0.0.1:15500)
