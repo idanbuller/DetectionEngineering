@@ -11,7 +11,9 @@ from typing import Any, Mapping
 
 from .config import Config, TargetConfig
 from .rules import Rule, load_rules
+from .sentinel import render_sentinel_arm_template
 from .sigma_cli import SigmaError, convert_rule, target_sigma_binary
+from .wazuh import WazuhCompileError, compile_wazuh_rule, render_wazuh_file
 
 QUERY_EXTENSIONS = {
     "splunk": "spl",
@@ -20,6 +22,7 @@ QUERY_EXTENSIONS = {
     "lucene": "lucene",
     "esql": "esql",
     "kusto": "kql",
+    "wazuh": "xml",
 }
 RISK_SCORES = {
     "informational": 5,
@@ -211,12 +214,14 @@ def compile_target(
     query_dir.mkdir(parents=True, exist_ok=True)
     target_error: str | None = None
     binary: str | None = None
-    try:
-        binary = target_sigma_binary(target, env)
-    except SigmaError as exc:
-        target_error = str(exc)
+    if target.backend != "wazuh":
+        try:
+            binary = target_sigma_binary(target, env)
+        except SigmaError as exc:
+            target_error = str(exc)
 
     entries: list[dict[str, Any]] = []
+    wazuh_next_id = 100100
     for rule in rules:
         exclusion = target.exclusion_for(rule.rel_path)
         entry: dict[str, Any] = {
@@ -249,8 +254,13 @@ def compile_target(
             entries.append(entry)
             continue
         try:
-            assert binary is not None
-            query = convert_rule(rule.path, target, binary=binary, root=config.root)
+            if target.backend == "wazuh":
+                wazuh_result = compile_wazuh_rule(rule, next_id=wazuh_next_id)
+                query = wazuh_result.xml
+                wazuh_next_id = wazuh_result.next_id
+            else:
+                assert binary is not None
+                query = convert_rule(rule.path, target, binary=binary, root=config.root)
             query = query.replace("\r\n", "\n").replace("\r", "\n").strip()
             extension = _query_extension(target.backend)
             query_path = query_dir / f"{rule.safe_id}.{extension}"
@@ -260,7 +270,7 @@ def compile_target(
                 query=query,
                 query_file=query_path.relative_to(config.build_dir).as_posix(),
             )
-        except SigmaError as exc:
+        except (SigmaError, WazuhCompileError) as exc:
             entry["error"] = str(exc)
         entries.append(entry)
 
@@ -273,6 +283,16 @@ def compile_target(
     elif target.artifact == "elastic_siem_ndjson" and compiled_entries:
         artifact_path = target_dir / "detection-rules.ndjson"
         artifact_path.write_text(render_elastic_rules(compiled_entries, target), encoding="utf-8")
+        artifacts.append(artifact_path.relative_to(config.build_dir).as_posix())
+    elif target.artifact == "wazuh_rules_xml" and compiled_entries:
+        artifact_path = target_dir / "detops_rules.xml"
+        artifact_path.write_text(render_wazuh_file(compiled_entries), encoding="utf-8")
+        artifacts.append(artifact_path.relative_to(config.build_dir).as_posix())
+    elif target.artifact == "sentinel_analytics_rules" and compiled_entries:
+        artifact_path = target_dir / "analytics-rules.arm.json"
+        artifact_path.write_text(
+            render_sentinel_arm_template(compiled_entries, target), encoding="utf-8"
+        )
         artifacts.append(artifact_path.relative_to(config.build_dir).as_posix())
 
     target_manifest = _target_manifest(

@@ -309,6 +309,11 @@ def _cmd_deploy(args: argparse.Namespace) -> int:
         print(f"  {action}")
     if report.dry_run:
         print("Dry run only; re-run without --dry-run and provide credentials to deploy.")
+    elif report.skipped:
+        print(
+            f"Result: {report.created} created, {report.updated} updated, "
+            f"{report.skipped} skipped, {report.failed} failed"
+        )
     else:
         print(f"Result: {report.created} created, {report.updated} updated, {report.failed} failed")
     return 0 if report.success else 1

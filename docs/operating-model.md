@@ -93,7 +93,7 @@ live validation store when you need proof rather than presence.
 |---|---|
 | Every PR | Policy, fixtures, compile, offline health, coverage, artifacts |
 | Daily | Full scheduled build; failure issue; SigmaHQ upstream-drift report; optional live Splunk/Elastic health checks with volume/schema state |
-| Weekly/monthly | Self-contained Splunk live lab in CI; canary validation (detval/spltest or equivalents) and health catalog expansion in the environment you own |
+| Weekly/monthly | Self-contained Splunk, Elastic/Kibana, Wazuh and Sentinel/Kusto labs in CI; canary validation (detval/spltest or equivalents) and health catalog expansion in the environment you own |
 | Weekly | Review new/changed SigmaHQ rules and upstream advisories; groom exclusions and false-positive issues |
 | Monthly | Run validation against canaries for high-value techniques; review detection ownership and lifecycle; rotate deployment credentials |
 | Quarterly | Threat-informed review of ATT&CK coverage gaps; prune stale rules; test rollback and break-glass process |
@@ -105,11 +105,12 @@ environment-specific.
 
 These are natural extensions of the current model, roughly in order of value:
 
-1. **Target-specific live tests.** A disposable-Splunk harness already executes compiled queries
-   against fixture events. Add an Elastic rule-preview/EQL check and Defender advanced-hunting
-   checks, and record the results next to the compile result.
+1. **Target-specific live tests.** Disposable laboratories already execute compiled rules against
+   fixtures in Splunk, Elasticsearch, Wazuh `logtest` and the Kusto emulator. Add Wazuh 5
+   Sigma-YAML and Defender advanced-hunting checks, and record the results next to the compile
+   result.
 2. **A canary validation runner.** Wrap `detval`-style validation for Splunk and add equivalent
-   runners for Elastic and Microsoft, scheduled behind an approval-protected environment.
+   runners for Elastic, Wazuh and Microsoft, scheduled behind an approval-protected environment.
 3. **More executed health checks.** Use the catalog as a backlog: `dead_silence`, scheduler skips,
    field-value drift, host drift, lookup match rate and macro/data-model checks are the highest
    value next additions.
@@ -118,9 +119,10 @@ These are natural extensions of the current model, roughly in order of value:
    appears. Keep local fixtures as the acceptance gate.
 5. **Ownership and SLA metadata.** Add an organisation extension or sidecar registry with owner,
    tier, review date and escalation channel, then enforce it in policy.
-6. **Deployment adapters.** Start with Microsoft Defender custom detections; add prune modes only
-   with mandatory approvals and an explicit manifest diff. Prefer proof of "what would be
-   deleted" in a dry-run report.
+6. **Deployment adapters.** Splunk, Elastic and Wazuh already have native adapters; add Sentinel
+   ARM/Azure deployment and Microsoft Defender custom detections. Add prune modes only with
+   mandatory approvals and an explicit manifest diff. Prefer proof of "what would be deleted" in
+   a dry-run report.
 7. **Correlation rules.** Support Sigma correlation rules and their multi-event fixtures; this
    needs careful handling in both the matcher and each backend.
 8. **Exception-as-code.** First-class, expiring exceptions with reason, owner and review date,

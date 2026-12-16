@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: "Targets to deploy: splunk, elastic (space/comma separated). Empty = build only."
+        description: "Targets to deploy: splunk, elastic, wazuh (space/comma separated). Empty = build only."
         required: false
         default: ""
       dry_run:
@@ -62,10 +62,11 @@ jobs:
           detops coverage
           cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify Splunk and Elastic deployment plans (dry run)
+      - name: Verify Splunk, Elastic and Wazuh deployment plans (dry run)
         run: |
           detops deploy splunk --dry-run
           detops deploy elastic --dry-run
+          detops deploy wazuh --dry-run
 
       - name: Upload deployment bundle
         uses: actions/upload-artifact@v4
@@ -144,6 +145,41 @@ jobs:
             detops deploy elastic --dry-run
           else
             detops deploy elastic
+          fi
+
+  deploy-wazuh:
+    name: Deploy to Wazuh (manual, protected environment)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      contains(inputs.targets, 'wazuh')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: detection-production
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install detops
+        run: python -m pip install -e ./detops
+      - name: Download the compiled bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: detection-build
+          path: build
+      - name: Deploy Wazuh rules
+        env:
+          WAZUH_URL: ${{ secrets.WAZUH_URL }}
+          WAZUH_USERNAME: ${{ secrets.WAZUH_USERNAME }}
+          WAZUH_PASSWORD: ${{ secrets.WAZUH_PASSWORD }}
+          WAZUH_INSECURE: ${{ vars.WAZUH_INSECURE }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            detops deploy wazuh --dry-run
+          else
+            detops deploy wazuh
           fi
 
   release:

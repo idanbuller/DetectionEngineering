@@ -15,12 +15,16 @@ ALLOWED_ARTIFACTS = {
     "query_files",
     "splunk_savedsearches",
     "elastic_siem_ndjson",
+    "wazuh_rules_xml",
+    "sentinel_analytics_rules",
 }
 
 ARTIFACT_BACKENDS = {
     "query_files": None,
     "splunk_savedsearches": "splunk",
     "elastic_siem_ndjson": "eql",
+    "wazuh_rules_xml": "wazuh",
+    "sentinel_analytics_rules": "kusto",
 }
 
 

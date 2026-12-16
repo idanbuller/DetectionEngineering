@@ -29,6 +29,7 @@ class DeployReport:
     planned: int = 0
     created: int = 0
     updated: int = 0
+    skipped: int = 0
     failed: int = 0
     actions: list[str] = field(default_factory=list)
     message: str = ""
@@ -44,6 +45,7 @@ class DeployReport:
             "planned": self.planned,
             "created": self.created,
             "updated": self.updated,
+            "skipped": self.skipped,
             "failed": self.failed,
             "actions": self.actions,
             "message": self.message,
@@ -85,6 +87,14 @@ def _response_excerpt(response: Any) -> str:
         text = ""
     text = text or ""
     return text[:800] + ("..." if len(text) > 800 else "")
+
+
+def _response_json(response: Any) -> dict[str, Any] | None:
+    try:
+        payload = response.json() if hasattr(response, "json") else json.loads(response.text)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
 def _require_env(env: Mapping[str, str], name: str) -> str:
@@ -290,6 +300,28 @@ def deploy_elastic(
         "kbn-xsrf": "true",
     }
     http = session or requests.Session()
+    existing_ids: set[str] = set()
+    for entry in entries:
+        rule_id = entry.get("id")
+        if not isinstance(rule_id, str) or not rule_id:
+            continue
+        try:
+            lookup = http.get(
+                f"{base_url}/api/detection_engine/rules",
+                headers=headers,
+                params={"rule_id": rule_id},
+                timeout=30,
+                verify=verify,
+            )
+        except requests.RequestException as exc:
+            raise DeployError(f"Kibana rule lookup failed for {rule_id}: {exc}") from exc
+        if lookup.status_code == 200:
+            existing_ids.add(rule_id)
+        elif lookup.status_code != 404:
+            raise DeployError(
+                f"Kibana rule lookup failed for {rule_id} ({lookup.status_code}): "
+                f"{_response_excerpt(lookup)}"
+            )
     try:
         response = http.post(
             f"{base_url}{ELASTIC_IMPORT_PATH}",
@@ -306,9 +338,153 @@ def deploy_elastic(
             f"Kibana rejected the rule import ({response.status_code}): "
             f"{_response_excerpt(response)}"
         )
-    report.updated = len(entries)
+    response_payload = _response_json(response) or {}
+    errors = response_payload.get("errors") or []
+    summary = response_payload.get("rules_summary")
+    success_count = response_payload.get("success_count")
+    expected = len(entries)
+    failed = len(errors) if isinstance(errors, list) else 0
+    if isinstance(success_count, int) and success_count < expected and not failed:
+        failed = expected - success_count
+    if response_payload.get("success") is False and not failed:
+        failed = expected
+    if isinstance(summary, dict):
+        report.created = int(summary.get("created", 0) or 0)
+        report.updated = int(summary.get("updated", 0) or 0)
+        report.skipped = int(summary.get("skipped", 0) or 0)
+        report.failed = int(summary.get("failed", failed) or failed)
+    else:
+        report.created = sum(1 for entry in entries if entry.get("id") not in existing_ids)
+        report.updated = sum(1 for entry in entries if entry.get("id") in existing_ids)
+        report.failed = failed
+    imported = report.created + report.updated + report.skipped
     report.actions = [f"imported {entry.get('title', '')}" for entry in entries]
-    report.message = f"Imported {len(entries)} rule(s) with overwrite=true."
+    report.message = (
+        f"Kibana import with overwrite=true: {imported} succeeded "
+        f"({report.created} created, {report.updated} updated, {report.skipped} skipped, "
+        f"{report.failed} failed)."
+    )
+    if errors:
+        first = errors[0]
+        if isinstance(first, dict):
+            first = first.get("message") or first.get("error") or first
+        report.message += f" First error: {str(first)[:400]}"
+    return report
+
+
+def deploy_wazuh(
+    config: Config,
+    target_name: str,
+    *,
+    dry_run: bool,
+    manifest_path: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    session: Any | None = None,
+) -> DeployReport:
+    environment = env if env is not None else os.environ
+    manifest = _load_manifest(config, manifest_path)
+    target = config.targets.get(target_name)
+    if target is None:
+        raise DeployError(f"unknown target: {target_name}")
+    if target.backend != "wazuh" or target.artifact != "wazuh_rules_xml":
+        raise DeployError(
+            f"target '{target_name}' is not a Wazuh XML target "
+            "(backend: wazuh, artifact: wazuh_rules_xml)"
+        )
+    target_manifest = _target_manifest(manifest, target_name)
+    entries = _compiled_entries(target_manifest)
+    if not entries:
+        raise DeployError(f"manifest has no compiled rules for '{target_name}'")
+    if target_manifest.get("error"):
+        raise DeployError(
+            f"target '{target_name}' failed during compilation: {target_manifest['error']}"
+        )
+    artifacts = target_manifest.get("artifacts", [])
+    artifact_file = next((item for item in artifacts if item.endswith(".xml")), None)
+    if not artifact_file:
+        raise DeployError(f"no Wazuh XML artifact is listed in the manifest for '{target_name}'")
+    artifact_path = config.build_dir / artifact_file
+    if not artifact_path.is_file():
+        raise DeployError(f"Wazuh artifact not found: {artifact_path}")
+    try:
+        payload = artifact_path.read_bytes()
+    except OSError as exc:
+        raise DeployError(f"could not read Wazuh artifact {artifact_path}: {exc}") from exc
+
+    report = DeployReport(target=target_name, dry_run=dry_run, planned=len(entries))
+    if dry_run:
+        report.actions = [f"would upload {artifact_path.name} and restart the Wazuh manager"]
+        report.message = "Dry run: no Wazuh requests were sent."
+        return report
+
+    base_url = _require_env(environment, "WAZUH_URL").rstrip("/")
+    username = _require_env(environment, "WAZUH_USERNAME")
+    password = _require_env(environment, "WAZUH_PASSWORD")
+    verify = _verify_from_env(environment, "WAZUH_INSECURE")
+    http = session or requests.Session()
+    try:
+        auth = http.get(
+            f"{base_url}/security/user/authenticate",
+            auth=(username, password),
+            timeout=30,
+            verify=verify,
+        )
+    except requests.RequestException as exc:
+        raise DeployError(f"Wazuh authentication request failed: {exc}") from exc
+    if auth.status_code >= 400:
+        raise DeployError(
+            f"Wazuh authentication failed ({auth.status_code}): {_response_excerpt(auth)}"
+        )
+    auth_payload = _response_json(auth) or {}
+    token = (
+        (auth_payload.get("data") or {}).get("token") if isinstance(auth_payload, dict) else None
+    )
+    if not token:
+        raise DeployError("Wazuh authentication succeeded but returned no JWT token")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/octet-stream",
+    }
+    try:
+        upload = http.put(
+            f"{base_url}/rules/files/{quote(artifact_path.name, safe='')}",
+            headers=headers,
+            params={"overwrite": "true"},
+            data=payload,
+            timeout=60,
+            verify=verify,
+        )
+    except requests.RequestException as exc:
+        raise DeployError(f"Wazuh rule upload failed: {exc}") from exc
+    if upload.status_code >= 400:
+        raise DeployError(
+            f"Wazuh rejected the rule upload ({upload.status_code}): {_response_excerpt(upload)}"
+        )
+    upload_payload = _response_json(upload) or {}
+    if isinstance(upload_payload, dict) and upload_payload.get("error") not in (None, 0):
+        raise DeployError(f"Wazuh rejected the rule upload: {_response_excerpt(upload)}")
+    try:
+        restart = http.put(
+            f"{base_url}/manager/restart",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+            verify=verify,
+        )
+    except requests.RequestException as exc:
+        raise DeployError(f"Wazuh manager restart request failed: {exc}") from exc
+    if restart.status_code >= 400:
+        raise DeployError(
+            f"Wazuh manager restart failed ({restart.status_code}): {_response_excerpt(restart)}"
+        )
+    report.updated = len(entries)
+    report.actions = [
+        f"uploaded {artifact_path.name}",
+        "requested Wazuh manager restart",
+    ]
+    report.message = (
+        f"Uploaded {artifact_path.name} with overwrite=true and requested a manager restart "
+        f"for {len(entries)} compiled rule(s)."
+    )
     return report
 
 
@@ -335,6 +511,15 @@ def deploy(
         )
     if target.backend == "eql":
         return deploy_elastic(
+            config,
+            target_name,
+            dry_run=dry_run,
+            manifest_path=manifest_path,
+            env=env,
+            session=session,
+        )
+    if target.backend == "wazuh":
+        return deploy_wazuh(
             config,
             target_name,
             dry_run=dry_run,

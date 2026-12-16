@@ -1,0 +1,109 @@
+name: detection-live-wazuh
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly end-to-end lab check: real Wazuh manager, rules uploaded via API and logtest.
+    - cron: "43 6 * * 4"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detection-live-wazuh
+  cancel-in-progress: false
+
+jobs:
+  live-wazuh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WAZUH_URL: https://127.0.0.1:15500
+      WAZUH_USERNAME: wazuh
+      WAZUH_INSECURE: "true"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up detops
+        uses: ./.github/actions/setup-detops
+        with:
+          install-microsoft: "false"
+
+      - name: Compile the Wazuh target
+        run: detops compile --target wazuh
+
+      - name: Start disposable Wazuh manager
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 16)Aa1!"
+          echo "::add-mask::$password"
+          echo "WAZUH_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name detops-wazuh-live \
+            -p 127.0.0.1:15500:55000 \
+            -e "API_USERNAME=$WAZUH_USERNAME" \
+            -e "API_PASSWORD=$password" \
+            wazuh/wazuh-manager@sha256:5294323d7623bc9e20a80f89332a9c8553e21e99fb31a69a91377fa2dec013d2
+          ready=false
+          for attempt in $(seq 1 90); do
+            code="$(curl -sk -o /dev/null -w '%{http_code}' -u "$WAZUH_USERNAME:$password" "$WAZUH_URL/security/user/authenticate" || true)"
+            if [ "$code" = "200" ]; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            echo "Wazuh API did not become ready"
+            docker logs --tail 150 detops-wazuh-live
+            exit 1
+          fi
+
+      - name: Apply the logtest-only EventChannel workaround
+        run: |
+          set -euo pipefail
+          docker cp detops-wazuh-live:/var/ossec/ruleset/rules/0575-win-base_rules.xml /tmp/0575-win-base_rules.xml
+          python examples/live-validation/patch_wazuh_logtest.py /tmp/0575-win-base_rules.xml
+          docker cp /tmp/0575-win-base_rules.xml detops-wazuh-live:/var/ossec/ruleset/rules/0575-win-base_rules.xml
+
+      - name: Deploy Wazuh rules and verify the manager accepts a second overwrite
+        run: |
+          set -euo pipefail
+          mkdir -p build/live
+          wait_for_api() {
+            for attempt in $(seq 1 90); do
+              code="$(curl -sk -o /dev/null -w '%{http_code}' -u "$WAZUH_USERNAME:$WAZUH_PASSWORD" "$WAZUH_URL/security/user/authenticate" || true)"
+              if [ "$code" = "200" ]; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+          detops deploy wazuh --dry-run | tee build/live/deploy-dry-run.log
+          detops deploy wazuh | tee build/live/deploy-first.log
+          wait_for_api
+          detops deploy wazuh | tee build/live/deploy-second.log
+          wait_for_api
+
+      - name: Validate compiled Wazuh rules with logtest fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p build/live
+          python examples/live-validation/run_wazuh.py --timeout 180 \
+            | tee build/live/rule-validation.log
+
+      - name: Upload live Wazuh evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: detection-live-wazuh-${{ github.run_id }}
+          path: |
+            build/live/
+            build/compile/wazuh/detops_rules.xml
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Stop disposable Wazuh manager
+        if: always()
+        run: docker rm -f detops-wazuh-live || true
