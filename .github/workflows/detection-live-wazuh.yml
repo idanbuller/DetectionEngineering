@@ -71,6 +71,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/live
           wait_for_api() {
+            # The old API process can still answer 200 for a few seconds after the restart
+            # request; give it time to go away before polling the restarted manager.
+            sleep 20
             for attempt in $(seq 1 90); do
               code="$(curl -sk -o /dev/null -w '%{http_code}' -u "$WAZUH_USERNAME:$WAZUH_PASSWORD" "$WAZUH_URL/security/user/authenticate" || true)"
               if [ "$code" = "200" ]; then
