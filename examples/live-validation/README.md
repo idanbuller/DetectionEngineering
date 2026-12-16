@@ -126,11 +126,11 @@ Kibana import created **7** rules and the second updated **7**, with **0** faile
 ## Wazuh
 
 The Wazuh lab runs a Wazuh 4.14 manager, uploads the generated XML through the manager API,
-restarts the manager, and validates every compiled rule with the manager's `logtest` API. It uses
-a lab-only workaround for `wazuh-logtest`: base rule 60000 is copied out, patched with
-[`patch_wazuh_logtest.py`](patch_wazuh_logtest.py) so JSON fixtures decode through the generic
-JSON decoder, and copied back. Production rules keep their normal `windows_eventchannel` /
-`if_group` scoping; the workaround only makes the disposable lab's fixture tests possible.
+restarts the manager, and validates every compiled rule with the manager's `logtest` API. The
+compiled rules are self-contained and field-scoped: Windows rules require the Sysmon provider
+plus event ID 1 or 13, and AWS rules require `integration=aws` plus `aws.source=cloudtrail`. That
+lets the lab feed generic JSON fixtures through `logtest` without modifying any built-in Wazuh
+ruleset file.
 
 Start the manager:
 
@@ -142,13 +142,9 @@ docker run -d --name detops-wazuh-live \
   wazuh/wazuh-manager:4.14.11
 ```
 
-Wait for `/security/user/authenticate` to return 200, then apply the lab patch and deploy:
+Wait for `/security/user/authenticate` to return 200, then deploy and validate:
 
 ```bash
-docker cp detops-wazuh-live:/var/ossec/ruleset/rules/0575-win-base_rules.xml /tmp/wazuh-win-base.xml
-python examples/live-validation/patch_wazuh_logtest.py /tmp/wazuh-win-base.xml
-docker cp /tmp/wazuh-win-base.xml detops-wazuh-live:/var/ossec/ruleset/rules/0575-win-base_rules.xml
-
 export WAZUH_URL=https://127.0.0.1:15500
 export WAZUH_USERNAME=wazuh
 export WAZUH_PASSWORD='choose-a-strong-password'

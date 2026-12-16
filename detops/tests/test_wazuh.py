@@ -47,6 +47,7 @@ def test_wazuh_compiles_fields_scope_and_metadata() -> None:
     assert result.rule_count == 1
     assert result.next_id == 100101
     fields = {field.get("name"): field for field in rules[0].findall("field")}
+    assert rules[0].find("if_group") is None
     assert fields["win.system.providerName"].text.startswith("(?i)^Microsoft")
     assert fields["win.system.eventID"].text == "(?i)^1$"
     assert fields["win.eventdata.image"].text.endswith(r"powershell\.exe$)")
