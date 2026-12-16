@@ -91,6 +91,30 @@ def test_wazuh_expands_selection_or_and_negated_filter() -> None:
     )
 
 
+def test_wazuh_aws_rule_keeps_amazon_parent_scope() -> None:
+    rule = _rule(
+        {
+            "selection": {
+                "eventName": "ConsoleLogin",
+                "additionalEventData.MFAUsed": "NO",
+                "responseElements.ConsoleLogin": "Success",
+            },
+            "condition": "selection",
+        },
+        logsource={"product": "aws", "service": "cloudtrail"},
+        title="Synthetic AWS Wazuh rule",
+    )
+    result = compile_wazuh_rule(rule)
+    root = ET.fromstring(result.xml)
+    element = root.find("rule")
+    assert element.findtext("if_group") == "amazon"
+    names = {field.get("name") for field in element.findall("field")}
+    assert "aws.eventName" in names
+    assert "aws.additionalEventData.MFAUsed" in names
+    assert "integration" in names
+    assert "aws.source" in names
+
+
 def test_wazuh_all_of_and_contains_all_are_conjunctions() -> None:
     rule = _rule(
         {
