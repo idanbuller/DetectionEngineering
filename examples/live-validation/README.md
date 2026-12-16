@@ -121,7 +121,9 @@ preserve unchanged.
 Recorded result on 2026-12-16: 24 query fixtures and 24 health fixtures were loaded; **7/7** EQL
 rules passed; live health reported **39 checks, 34 pass, 0 fail and 5 informational** on the first
 run (the informational results were the disabled target and first-run volume baselines); the first
-Kibana import created **7** rules and the second updated **7**, with **0** failed.
+Kibana import created **7** rules and the second updated **7**, with **0** failed. The GitHub live
+run [49863458077](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863458077)
+repeated exactly those results.
 
 ## Wazuh
 
@@ -160,7 +162,9 @@ wrapped for the Wazuh AWS module and Windows/Sysmon fixtures with the fields the
 use. Linux and macOS are excluded from this target for the reasons in `detops.yml`.
 
 Recorded result on 2026-12-16: Wazuh 4.14.11 accepted the upload and restart, the second overwrite
-also succeeded, and **6/6** compiled rules passed all **20** fixture events.
+also succeeded, and **6/6** compiled rules passed all **20** fixture events. The GitHub live run
+[49868487039](https://github.com/idanbuller/DetectionEngineering/actions/runs/49868487039) passed
+the same 6 rules after both manager restarts.
 
 ## Azure Sentinel
 
@@ -193,8 +197,10 @@ it is the no-Azure-subscription path used by CI. The ARM template is written to
 `az deployment group create` when an Azure workspace is available.
 
 Recorded result on 2026-12-16: **7/7** compiled KQL rules passed against **24** fixture events and
-the ARM template contained **7** scheduled rule resources. The AWS rule is excluded from this
-target pending a reviewed CloudTrail mapping.
+the ARM template contained **7** scheduled rule resources. The GitHub live run
+[49863468785](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863468785)
+repeated the result. The AWS rule is excluded from this target pending a reviewed CloudTrail
+mapping.
 
 ## What the harnesses do
 

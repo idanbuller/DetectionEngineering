@@ -251,9 +251,10 @@ created none on the second run. It uses generated per-run credentials and no rep
 Elastic health and Elastic rule import are also exercised against a disposable
 Elasticsearch/Kibana stack by the
 [`detection-live-elastic` workflow](../.github/workflows/detection-live-elastic.yml). On
-2026-12-16 the local run indexed 24 fixture events, passed 7/7 compiled EQL rules, reported 39
-live health checks with no failures (34 pass and 5 informational on the first run), and imported
-7 rules on the first pass then updated 7 on the second. The Wazuh and Sentinel labs validate rule
+2026-12-16 the local and [GitHub](https://github.com/idanbuller/DetectionEngineering/actions/runs/49863458077)
+runs indexed 24 fixture events, passed 7/7 compiled EQL rules, reported 39 live health checks with
+no failures (34 pass and 5 informational on the first run), and imported 7 rules on the first pass
+then updated 7 on the second. The Wazuh and Sentinel labs validate rule
 execution and artifacts; they do not yet have `detops health --live` adapters.
 
 ## Limitations and next checks
